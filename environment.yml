@@ -1,0 +1,13 @@
+# Local dev environment (no GPU): installs the CPU build of torch.
+# On a GPU machine (Kaggle/Colab), use `pip install -r requirements.txt` instead.
+#   conda env create -f environment.yml
+#   conda activate prompt-errors
+name: prompt-errors
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cpu
+      - -r requirements.txt

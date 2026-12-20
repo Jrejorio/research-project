@@ -1,0 +1,11 @@
+# Dependencies allowed by CLAUDE.md. Ask the team before adding anything else.
+# Works with plain pip (e.g. on Kaggle/Colab, where torch is already installed with CUDA).
+numpy>=1.26
+pandas>=2.1
+scipy>=1.11
+matplotlib>=3.8
+nltk>=3.8
+torch>=2.1
+transformers>=4.43   # Qwen2.5 + chat templates
+datasets>=2.18
+pytest>=8.0

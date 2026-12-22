@@ -1,4 +1,6 @@
 from transformers import AutoModelForCausalLM, AutoTokenizer
+import torch
+import numpy as np
 
 def build_messages(instruction, review):
     messages = [
@@ -29,28 +31,29 @@ def label_token_ids(tokenizer, instruction, review):
         raise ValueError("both labels are the same")
     return p_ids[0], n_ids[0]
 
-def load_model(name, device, dtype):
+def load_model(name, device, dtype, instruction, review):
     model = AutoModelForCausalLM.from_pretrained(
         name,
         torch_dtype=dtype,
         device_map=device
     )
+    model.eval()
     tokenizer = AutoTokenizer.from_pretrained(name)
-    p_id, n_id = label_token_ids(tokenizer, instruction, revi)
-    return model, tokenizer
+    tokenizer.padding_side = "left"
+    p_id, n_id = label_token_ids(tokenizer, instruction, review)
+    return model, tokenizer, [p_id, n_id]
 
-"""
 def score_batch(model, tokenizer, prompts, label_ids):
-    model_inputs = tokenizer([prompts], return_tensors="pt").to(model.device)
-    generated_ids = model.generate(
-        **model_inputs,
-        max_new_tokens=512
-    )
-    generated_ids = [
-    output_ids[len(input_ids):] for input_ids, output_ids in zip(model_inputs.input_ids, generated_ids)
-    ]
+    with torch.inference_mode():
+        model_inputs = tokenizer(prompts, return_tensors="pt", add_special_tokens=False, padding=True).to(model.device)
+        out = model(**model_inputs)
+        output_ids = torch.log_softmax(out.logits[:, -1, :], dim=1)
+        logp_pos, logp_neg = output_ids[:, label_ids[0]], output_ids[:, label_ids[1]]
+    return logp_pos, logp_neg
 
 def predict(logp_pos, logp_neg):
-"""
+    classes = np.zeros(logp_pos.shape)
+    classes[logp_pos > logp_neg] = 1
+    classes[logp_pos <= logp_neg] = 0   
 
 

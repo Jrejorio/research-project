@@ -35,8 +35,8 @@ def load_model(name, device, dtype, instruction, review):
     model = AutoModelForCausalLM.from_pretrained(
         name,
         torch_dtype=dtype,
-        device_map=device
     )
+    model.to(device)
     model.eval()
     tokenizer = AutoTokenizer.from_pretrained(name)
     tokenizer.padding_side = "left"
@@ -47,13 +47,13 @@ def score_batch(model, tokenizer, prompts, label_ids):
     with torch.inference_mode():
         model_inputs = tokenizer(prompts, return_tensors="pt", add_special_tokens=False, padding=True).to(model.device)
         out = model(**model_inputs)
-        output_ids = torch.log_softmax(out.logits[:, -1, :], dim=1)
+        output_ids = torch.log_softmax(out.logits[:, -1, :].float(), dim=1)
         logp_pos, logp_neg = output_ids[:, label_ids[0]], output_ids[:, label_ids[1]]
-    return logp_pos, logp_neg
+    return logp_pos.cpu().numpy(), logp_neg.cpu().numpy()
 
 def predict(logp_pos, logp_neg):
-    classes = np.zeros(logp_pos.shape)
-    classes[logp_pos > logp_neg] = 1
-    classes[logp_pos <= logp_neg] = 0   
+    classes = np.zeros(logp_pos.shape, dtype=int)
+    classes[logp_pos > logp_neg] = 1  
+    return classes
 
 

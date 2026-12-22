@@ -1,3 +1,6 @@
 # Local-only docs (not shared through the repo)
 CLAUDE.md
 docs/PLAN.md
+data/
+exploration.ipynb
+notes/

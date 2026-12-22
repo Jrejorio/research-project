@@ -22,12 +22,8 @@ from src.score import (
 
 MODELS = ["Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-3B-Instruct"]
 
-# PLACEHOLDER: the fixed instruction is not chosen yet (see PLAN §2).
-# Once it is, import it from src/score.py instead of defining it here.
-INSTRUCTION = (
-    "Classify the sentiment of the movie review. "
-    "Answer with one word: positive or negative."
-)
+# The real fixed instruction, so the model tests (label mass especially) check the prompt we actually use.
+from src.run import INSTRUCTION  # noqa: E402
 
 # Hand-written, SST-2 style (lowercase, space before punctuation). Not taken from the validation set.
 OBVIOUS = [

@@ -2,12 +2,30 @@ import numbers
 from datasets import load_dataset
 import math
 import numpy as np
-from score import score_batch, predict
+from src.score import build_messages, load_model, predict, render_prompt, score_batch
 import torch
 import pandas as pd
 import io
+import argparse
+import os
+from pathlib import Path
 
 MODELS = {"qwen1.5b": "Qwen/Qwen2.5-1.5B-Instruct", "qwen3b": "Qwen/Qwen2.5-3B-Instruct"}
+
+
+INSTRUCTION = (
+    "You are Qwen, created by Alibaba Cloud. You are a helpful assistant. "
+    "Your task is sentiment classification. For each review we give you, decide if it's positive or negative. "
+    "Your answer should be one word, either positive or negative."
+)
+
+SST2_FILE = "validation-00000-of-00001"   
+RESULTS_DIR = Path("results")
+PILOT_DIR = RESULTS_DIR / "pilot"         
+DEBUG_DIR = RESULTS_DIR / "debug"
+DEFAULT_BATCH_SIZE = 16
+
+CLEAN = {"error_type": "none", "location": "none", "rate": None, "k": None, "seed": None}
 
 def load_sst2(path):
     sst2 = load_dataset("parquet", data_files=f"data/sst2/data/{path}.parquet")["train"]
@@ -78,38 +96,166 @@ def score_all(model, tok, label_ids, prompts, batch_size):
         logp_pos, logp_neg = score_batch(model, tok, batch, label_ids)
         LOGP_POS.append(logp_pos)
         LOGP_NEG.append(logp_neg)
-    logp_pos = torch.cat(LOGP_POS)
-    logp_neg = torch.cat(LOGP_NEG)
+    logp_pos = np.concatenate(LOGP_POS)
+    logp_neg = np.concatenate(LOGP_NEG)
     return logp_pos, logp_neg
 
-def make_result_frame(subset, cond, model_short, logp_pos, logp_neg):
-    df = pd.DataFrame({"id": subset["id"],
-                       "model": model_short,
-                       "condition_id": condition_id(**cond),
-                       "error_type": cond["error_type"],
-                       "location": cond["location"],
-                       "rate": cond["rate"],
-                       "k": cond["k"],
-                       "seed": cond["seed"],
-                       "gold": subset["gold"],
-                       "logp_pos": logp_pos,
-                       "logp_neg": logp_neg,
-                       "pred": predict(logp_pos, logp_neg)})
-    return df
+RESULT_COLUMNS = ["id", "model", "condition_id", "error_type", "location", "rate", "k",
+                  "seed", "gold", "logp_pos", "logp_neg", "pred"]
 
-"""
-toy_subset = pd.DataFrame(
-{"id": [3, 17, 42],
-    "sentence": ["a charming , funny film .", "a dull mess .", "neither good nor bad ."],
-    "gold": [1, 0, 0]},
-index=[3, 17, 42],
-)
-toy_cond = {"error_type": "typo", "location": "review", "rate": 0.10, "k": None, "seed": 1}
 
-# Made-up log-probs: row 0 pos > neg, row 1 pos < neg, row 2 a tie (ties go to negative).
-toy_logp_pos = np.array([-0.2, -3.0, -0.7])
-toy_logp_neg = np.array([-1.8, -0.1, -0.7])
+def make_result_frame(subset: pd.DataFrame, cond: dict, model_short: str, logp_pos, logp_neg) -> pd.DataFrame:
+    """One row per sentence, columns in data-contract order. Scores are paired with subset rows by position."""
+    logp_pos = np.asarray(logp_pos, dtype=float)
+    logp_neg = np.asarray(logp_neg, dtype=float)
+    n = len(subset)
+    if len(logp_pos) != n or len(logp_neg) != n:
+        raise ValueError(f"{n} sentences but {len(logp_pos)} logp_pos and {len(logp_neg)} logp_neg")
+    cid = condition_id(**cond)  
+    df = pd.DataFrame({
+        "id": subset["id"].to_numpy(),         
+        "model": model_short,
+        "condition_id": cid,
+        "error_type": cond["error_type"],
+        "location": cond["location"],
+        "rate": np.nan if cond["rate"] is None else float(cond["rate"]),
+        "k": pd.array([cond["k"]] * n, dtype="Int64"),     
+        "seed": pd.array([cond["seed"]] * n, dtype="Int64"),
+        "gold": subset["gold"].to_numpy(),
+        "logp_pos": logp_pos,
+        "logp_neg": logp_neg,
+        "pred": predict(logp_pos, logp_neg),
+    })
+    return df[RESULT_COLUMNS]
 
-df = make_result_frame(toy_subset, toy_cond, "qwen1.5b", toy_logp_pos, toy_logp_neg)
-print(df)
-"""
+
+def check_complete(df: pd.DataFrame, expected_ids, filled_cols=("gold", "logp_pos", "logp_neg", "pred"),
+                   single_value_cols=("model", "condition_id")) -> None:
+    """Raise unless every expected ID appears exactly once, with no extra IDs and no empty required cells."""
+    expected = set(expected_ids)
+    if len(expected) != len(expected_ids):
+        raise ValueError("expected_ids contains duplicates")
+    dup = sorted(set(df.loc[df["id"].duplicated(), "id"]))
+    if dup:
+        raise ValueError(f"duplicate IDs: {dup[:10]} ({len(dup)} total)")
+    found = set(df["id"])
+    missing = sorted(expected - found)
+    if missing:
+        raise ValueError(f"missing IDs: {missing[:10]} ({len(missing)} total)")
+    extra = sorted(found - expected)
+    if extra:
+        raise ValueError(f"unexpected IDs: {extra[:10]} ({len(extra)} total)")
+    for col in filled_cols:
+        n_empty = int(df[col].isna().sum())
+        if n_empty:
+            raise ValueError(f"column {col!r} has {n_empty} empty cells")
+    for col in single_value_cols:
+        values = df[col].unique()
+        if len(values) != 1:
+            raise ValueError(f"column {col!r} should hold one value, found {list(values)[:5]}")
+
+
+def is_done(path: Path, expected_ids) -> bool:
+    """False if the file is missing, True if it passes check_complete; raise if it exists but fails."""
+    if not path.exists():
+        return False
+    df = pd.read_csv(path, dtype={"k": "Int64", "seed": "Int64"})
+    try:
+        check_complete(df, expected_ids)
+    except ValueError as err:
+        raise ValueError(f"{path} exists but is not complete ({err}). Inspect it, then delete it to rerun.") from err
+    return True
+
+
+def write_csv_atomic(df: pd.DataFrame, path: Path) -> None:
+    """Write df to path via a temporary file in the same folder, so a crash never leaves a partial .csv."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp") 
+    df.to_csv(tmp, index=False)
+    os.replace(tmp, path)
+
+
+def known_conditions() -> dict:
+    """Condition ID -> condition dict, for the conditions main() can run today."""
+    return {condition_id(**CLEAN): CLEAN}
+
+
+def reviews_for(cond: dict, subset: pd.DataFrame) -> list:
+    """The review texts to score for a condition, in subset order."""
+    if cond["error_type"] == "none":
+        return subset["sentence"].tolist()
+    raise NotImplementedError("corrupted conditions need corrupt.py (results/corruptions/{condition_id}.csv)")
+
+
+def pick_device() -> tuple:
+    """GPU + fp16 if available (the real setup), else CPU + float32."""
+    if torch.cuda.is_available():
+        return "cuda", torch.float16
+    return "cpu", torch.float32
+
+
+def parse_args(argv=None) -> argparse.Namespace:
+    """Read the command-line options (argv=None reads the real command line)."""
+    parser = argparse.ArgumentParser(description="Score SST-2 conditions and write results/*.csv")
+    parser.add_argument("--model", required=True, choices=list(MODELS), help="short model name")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--conditions", nargs="+", help="condition IDs to run, e.g. clean")
+    which.add_argument("--pilot", action="store_true", help="Gate A pilot (PLAN §4), writes to results/pilot/")
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
+    parser.add_argument("--limit", type=int, default=None,
+                        help="debug: only the first N sentences by ID, writes to results/debug/")
+    args = parser.parse_args(argv)
+    if args.batch_size < 1:
+        parser.error("--batch-size must be >= 1")
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be >= 1")
+    return args
+
+
+def main(argv=None) -> None:
+    """Run the requested conditions for one model, skipping those already complete."""
+    args = parse_args(argv)
+    if INSTRUCTION is None:
+        raise ValueError("INSTRUCTION is not set in run.py: agree on the fixed instruction first (PLAN §2)")
+    if args.pilot:
+        raise NotImplementedError("the pilot needs corrupt.py (typo_review_r20_s0 on 200 sentences)")
+
+    known = known_conditions()
+    unknown = [c for c in args.conditions if c not in known]
+    if unknown:
+        raise ValueError(f"unknown condition IDs: {unknown}. Known: {sorted(known)}")
+
+    data = load_sst2(SST2_FILE)
+    out_dir = RESULTS_DIR
+    if args.limit is not None:
+        data = data.sort_values("id").head(args.limit).reset_index(drop=True)
+        out_dir = DEBUG_DIR
+
+    todo = []
+    for cid in args.conditions:
+        path = out_dir / f"{args.model}__{cid}.csv"
+        if is_done(path, data["id"].tolist()):
+            print(f"skip {cid}: {path} is complete")
+        else:
+            todo.append((cid, path))
+    if not todo:
+        print("nothing to run")
+        return
+
+    device, dtype = pick_device()
+    print(f"loading {MODELS[args.model]} on {device} ({dtype})")
+    model, tok, label_ids = load_model(MODELS[args.model], device, dtype, INSTRUCTION, data["sentence"].iloc[0])
+
+    for cid, path in todo:
+        cond = known[cid]
+        subset = data  
+        prompts = [render_prompt(tok, build_messages(INSTRUCTION, r)) for r in reviews_for(cond, subset)]
+        logp_pos, logp_neg = score_all(model, tok, label_ids, prompts, args.batch_size)
+        df = make_result_frame(subset, cond, args.model, logp_pos, logp_neg)
+        check_complete(df, subset["id"].tolist())
+        write_csv_atomic(df, path)
+        acc = (df["pred"] == df["gold"]).mean()
+        print(f"{cid}: {len(df)} rows -> {path} | accuracy {acc:.3f} | share predicted positive {df['pred'].mean():.3f}")
+
+if __name__ == "__main__":
+    main()

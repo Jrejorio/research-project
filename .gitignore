@@ -4,3 +4,7 @@ docs/PLAN.md
 data/
 exploration.ipynb
 notes/
+
+# Generated files
+__pycache__/
+.pytest_cache/

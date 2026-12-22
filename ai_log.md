@@ -185,3 +185,200 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Check:** _(humans)_
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — `check_complete`, `is_done`, `write_csv_atomic`, `main` written by the AI in `run.py`
+- **AI output:** In `src/run.py`: the four functions, plus helpers `known_conditions` (only `clean` for now),
+  `reviews_for` (raises `NotImplementedError` for corrupted conditions), `pick_device`, `parse_args`, and constants
+  `INSTRUCTION = None`, `SST2_FILE`, `RESULTS_DIR`, `PILOT_DIR`, `DEBUG_DIR`, `DEFAULT_BATCH_SIZE`, `CLEAN`; the
+  `__main__` guard. Changed Grégory's import to `from src.score import ...` (needed for `python -m src.run`).
+  `main` refuses to run while `INSTRUCTION` is `None`; `--pilot` raises `NotImplementedError` until `corrupt.py`
+  exists; `--limit` writes to `results/debug/`.
+  Manual run on 2026-12-22 (toy frames, temporary folders, model loading replaced by a stub that fails if called):
+  `check_complete` passes the toy frame and raises on a dropped row, a duplicated row, a replaced ID, an empty
+  `logp_pos` cell and two models in one file; `write_csv_atomic` leaves no `.tmp` file and the CSV round trip is
+  identical; `is_done` gives `False` / `True` / raises as specified; `parse_args` rejects an unknown model, a missing
+  `--conditions`/`--pilot`, both together, and `--batch-size 0`; `main` skips a complete file **without loading the
+  model**. **Not tested:** the scoring path of `main` (blocked by `predict` returning `None`, `score_all` returning
+  tensors, and `device_map` needing `accelerate`).
+- **Suggested check:** Once those three are fixed: `python -m src.run --model qwen1.5b --conditions clean --limit 10`
+  writes `results/debug/qwen1.5b__clean.csv` with 10 rows; the same command a second time prints "skip" and does
+  not load the model; delete one row by hand in that **debug** file and confirm the next run raises.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — Fix for `load_model` needing `accelerate`
+- **AI output:** Advice to drop `device_map=device` from `from_pretrained` in `src/score.py::load_model` and move the
+  model with `.to(device)` instead, so no new dependency is needed. Kept `torch_dtype=` rather than the newer `dtype=`:
+  checked in the installed transformers 5.27.1 source that `torch_dtype` is still accepted (with a deprecation
+  warning), while `requirements.txt` allows versions back to 4.43, where `dtype=` may not exist.
+- **Suggested check:** After loading, print `next(model.parameters()).device` and `.dtype` (expect `cuda:0` /
+  `torch.float16` on Kaggle, `cpu` / `torch.float32` locally). Then run `pytest -q -m slow`, which errored on this before.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — Status review of `score.py` and `run.py`
+- **AI output:** Review of both files. Ran on 2026-12-22: `pytest -q` gives 14 passed, 1 failed
+  (`test_predict_returns_ints`: `predict` returns floats); the notebook toy cell for `make_result_frame` fails on the
+  `Int64` check for `k` (dtype `object`; `pred` is also float). Found by reading, not run: `score_batch` returns
+  `logp_pos.numpy` (the method, not an array, and no `.cpu()`); `score_all` still joins with `torch.cat`.
+  Slow tests **not run**: only ~3 GB of free RAM, not enough for the 1.5B model in float32.
+- **Suggested check:** After the fixes: `pytest -q` all green, the notebook toy cell passes, then `pytest -q -m slow`
+  and `python -m src.run --model qwen1.5b --conditions clean --limit 10` on Kaggle.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — `run.py::make_result_frame` rewritten by the AI
+- **AI output:** Rewrote `make_result_frame` (at Grégory's request) and added `RESULT_COLUMNS`. Raises if the number
+  of scores differs from the number of sentences; takes `id` / `gold` as numpy arrays (no alignment on the subset's
+  old index); `k` and `seed` as nullable `Int64`; `rate` as float (NaN when `None`); columns returned in data-contract
+  order. Also reviewed Grégory's fixes to `score_batch`, `score_all`, `predict` (correct); suggested moving `.float()`
+  before `log_softmax` in `score_batch` (not done; Grégory's call).
+  Ran on 2026-12-22: the notebook toy cell passes all its asserts; a `clean` frame has empty `rate` / `k` / `seed` and
+  passes `check_complete`; a length mismatch raises; `pytest -q` 15 passed. Slow tests still not run.
+- **Suggested check:** Rerun the notebook toy cell yourself. On Kaggle, run
+  `python -m src.run --model qwen1.5b --conditions clean --limit 10` (with an instruction set) and open the CSV.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — Design advice for `src/stats.py`
+- **AI output:** A function list for `stats.py` (core statistics, data loading and pairing by ID, one table per
+  hypothesis, figures, CLI). Proposed by the AI:
+  (1) McNemar as the exact binomial test on the discordant pairs (`scipy.stats.binomtest(b, b + c, 0.5)`), returning
+  p = 1 when b + c = 0; claim: for b = 8, c = 2 the exact two-sided p is 112/1024 = 0.109375 (worked out by hand and
+  matched with scipy 1.17.1 on 2026-12-22);
+  (2) paired bootstrap that resamples **sentence IDs** (the same draw for both arms), percentile 95 % CI;
+  (3) H4 as a bootstrap of the difference of drops, resampling IDs shared by both models;
+  (4) pairing always through an explicit ID join that raises if the ID sets differ.
+  Open design question raised, **not decided**: how to combine the 3 seeds (PLAN doesn't say). The AI suggests
+  per-sentence correctness averaged over seeds for the effect size and bootstrap CI, and McNemar per seed (all three
+  reported), rather than pooling sentence×seed rows (which counts each sentence 3 times as if independent).
+  Also open: whether to correct for multiple tests (e.g. Holm within each hypothesis).
+- **Suggested check:** Compute the b = 8, c = 2 McNemar p by hand (2 × (1 + 10 + 45) / 2¹⁰) and compare with the
+  code. Check the bootstrap on a toy case where every sentence has the same difference (the CI must collapse to that
+  value). Decide the seed handling with Clovis and record it here.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — Review of Part 1 of `src/stats.py`
+- **AI output:** Review of Grégory's `accuracy`, `mcnemar`, `bootstrap_ci`, `paired_bootstrap_diff`,
+  `diff_of_diffs_bootstrap`. Ran on 2026-12-22 with toy inputs:
+  `mcnemar` raises on numpy arrays (`and` between arrays) and on b + c = 0 (`binomtest(0, 0)` raises, so p = 1 must be
+  handled explicitly); `bootstrap_ci` fails on a Python list; `paired_bootstrap_diff` fails on boolean arrays
+  (`pred == gold` gives booleans) and **silently broadcasts** a length-1 array against a length-3 one, returning a wrong
+  result with no error; `diff_of_diffs_bootstrap` gives the right numbers on the "only the small model drops" case,
+  but its variable names `hi` / `lo` are swapped (the output order is right by accident) and the first three lines
+  are dead code. `bootstrap_ci` on all ones gives (1, 1, 1) as expected.
+- **Suggested check:** After the fixes, the tests in `tests/test_stats.py` (to be written) for: b = 8, c = 2 →
+  p = 0.109375; b = c = 0 → p = 1; boolean and list inputs; mismatched lengths raise.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — `diff_of_diffs_bootstrap` input checks and `tests/test_stats.py` written by the AI
+- **AI output:** In `src/stats.py::diff_of_diffs_bootstrap`: length check across the four arrays, int conversion,
+  docstring with the sign convention. New `tests/test_stats.py` (40 tests): hand-computed McNemar cases
+  (b = 8, c = 2 → p = 0.109375; b = 5, c = 0 → p = 0.0625), concordant pairs ignored, identical arms → p = 1,
+  symmetry, list/bool inputs, length mismatch, non-binary input; bootstrap constant inputs, reproducibility, estimate
+  = real accuracy, normal approximation (n = 500, acc 0.85 → ±0.0313, tolerance 0.005), `n_boot = 0` raises; paired
+  diff and diff-of-diffs: constant cases, hand-computed toy tables, swap → negation, equality with the bootstrap of
+  per-sentence differences, paired CI narrower than unpaired, bools, length mismatch (incl. length 1).
+  **AI mistake found and fixed in the same session:** the first version of `test_bootstrap_ci_reproducible` used
+  n = 50, for which different seeds give identical percentiles (every bootstrap accuracy is a multiple of 0.02), so the
+  test failed on correct code; changed to n = 497.
+  Run on 2026-12-22: 32 passed, 8 failed. 7 failures come from Grégory's new `mcnemar` (concordant both-right pairs
+  are subtracted from b and c: b = 8, c = 2 plus 5 both-right gives b = 3, c = −3); 1 from `bootstrap_ci` not
+  validating `n_boot`. `test_mcnemar_non_binary_raises` currently passes **for the wrong reason** (scipy rejects the
+  non-integer count, not an explicit check).
+- **Suggested check:** Recompute the two McNemar p-values by hand. After fixing `mcnemar`, plant a bug (e.g. count
+  both-right pairs into b) and confirm a test fails. Check that the non-binary test still passes once an explicit check
+  is added.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — Fix of the binary-input check in `stats.py::mcnemar`
+- **AI output:** Replaced Grégory's check
+  `np.isin(a, [0, 1]).any() == False | np.isin(b, [0, 1]).any() == False` with
+  `not (np.isin(a, [0, 1]).all() and np.isin(b, [0, 1]).all())`. Two problems in the original: `.any()` passes as soon
+  as **one** value is 0/1, and `|` binds tighter than `==` (same precedence trap as in `condition_id`).
+  Run on 2026-12-22: inputs containing 1/3 or 2 now raise; `tests/test_stats.py` 40 passed (this includes Grégory's
+  own fix of the b / c counting with `np.maximum`). `test_mcnemar_non_binary_raises` now passes because of the
+  explicit check, not by accident.
+- **Suggested check:** Temporarily change `.all()` back to `.any()` and confirm `test_mcnemar_non_binary_raises` fails.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — Parts 2–4 of `src/stats.py` and their tests written by the AI
+- **AI output:** In `src/stats.py`: `holm`, `load_results` (top-level `results/*.csv` only, file checks: contract
+  columns, one model/condition, name matches content, unique IDs), `select` / `correct_by_id` / `seed_runs` /
+  `seed_mean` / `paired` (ID-aligned, raises if ID sets differ), `baseline_table`, `h3_tables`, `h2_tables`,
+  `h1_tables`, `h4_table`, `mcnemar_table` (Holm within each hypothesis), `plot_dose_response`, `plot_h1`,
+  `parse_args`, `main`. Every difference is oriented so that **positive supports the hypothesis**.
+  Changed Grégory's `paired_bootstrap_diff` (and the AI's own earlier `diff_of_diffs_bootstrap`) to convert inputs
+  to **float instead of int**: with seed-averaged correctness, int conversion silently truncated 1/3 and 2/3 to 0.
+  Choices made by the AI that are **open team decisions**: seed handling (effects/CIs on seed-averaged correctness,
+  McNemar per seed; clean is paired with every seed); Holm within each hypothesis (raw p also kept); H3 also tests
+  every rate vs clean, not only 20 %; H1 figure drawn as dots with CI whiskers instead of the bar chart in PLAN Day 3
+  (accuracies are far from 0, and bars must start at 0); tables are built from the conditions present in `results/`,
+  not from a fixed list; grammar conditions are not analysed yet.
+  Tests added to `tests/test_stats.py` (16 new): Holm by hand, file loading/validation, pairing by ID, seed mean by
+  hand, and a synthetic results folder with hand-computed H1–H4 values (e.g. H2 diff 7/30, H4 dd 7/30 and 1/6,
+  McNemar b = 4, c = 0, p = 0.125). Run on 2026-12-22: 56 passed in `test_stats.py`, 71 passed in the fast suite.
+  Figures rendered once from **random fake data** (scratchpad only, not results) to check the layout.
+- **Suggested check:** Recompute the hand values in the docstrings of `toy_results` and the H-table tests. Open the
+  two figures after the first real run and check them against the CSV tables. Decide the seed handling and the
+  multiple-test correction with Clovis and record the decision here.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — Fixed instruction set; team decisions recorded so far
+- **AI output:** Set `INSTRUCTION` in `src/run.py` to Grégory's text with three corrections (missing space after
+  "assistant.", "You're task" → "Your task", "You're answer" → "Your answer"). `tests/test_score.py` now imports
+  this instruction instead of the AI's placeholder, so the model tests (label mass especially) check the real prompt.
+  Checked on 2026-12-22: `positive` / `negative` are still single, distinct tokens (30487 / 42224) for both
+  tokenizers with this instruction; fast tests 71 passed.
+  Decisions stated by Grégory on 2026-12-22: **one corrupted instruction per sentence**; per-sentence seeding in
+  `corrupt()` is Clovis's call. Stated but **not yet applied, pending confirmation**: rates `[1, 5, 10, 25, 50]` %
+  (PLAN §2 says 5/10/20 %, so this is a design change needing Clovis's agreement; the AI flagged that at 1 % most
+  SST-2 sentences, ~19 words, would get 0 corrupted words); "seed = 42" (meaning unclear: seed for clean, or the
+  corruption seeds). Still open: seed handling in stats, Holm correction (AI defaults in place).
+- **Suggested check:** Read the rendered prompt once (printed by the label-token check) and confirm the wording.
+  After the first Colab run, look at the label mass printed by `test_label_mass` for this instruction.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — Colab notebook `colab_run.ipynb` written by the AI
+- **AI output:** `colab_run.ipynb` (repo root): GPU check, Drive mount, clone/pull of branch `greg` (optional
+  `GITHUB_TOKEN` from Colab Secrets for a private repo), `pip install -r requirements.txt` with versions printed,
+  SST-2 download **pinned to dataset commit 8d51e7e4…** with a SHA-256 check against the local file, `results/`
+  symlinked to `MyDrive/prompt-errors/results`, fast and slow tests, a debug run (twice, to check skipping), the clean
+  baseline for both models, and the baseline table.
+  Checked on 2026-12-22: the notebook is valid JSON and every code cell parses; the pinned download + hash check was
+  run locally and matched the local file (872 rows, unique IDs, labels {0, 1}). **Not checked:** anything that needs
+  Colab itself (Drive, GPU, clone). Colab's library versions differ from the local environment (e.g. pandas 2 vs 3,
+  transformers 4.x vs 5.x); the code has only been tested locally.
+- **Suggested check:** Run the notebook top to bottom. Compare the printed versions with the local ones and note
+  them for the report. Confirm the second debug run prints "skip" and that results appear in Drive.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — Decisions: rates kept, bootstrap seed 42, no seed for clean
+- **AI output:** Recorded Grégory's decisions of 2026-12-22: rates stay at **5 / 10 / 20 %** as in PLAN §2 (the
+  `[1, 5, 10, 25, 50]` proposal is withdrawn, no design change); corruption seeds are Clovis's call; the **bootstrap
+  seed** in `stats.py` is now **42** (`--seed` default changed from 0; `notes/stats_plan.md` updated). For `clean`, the
+  AI recommended keeping the `seed` column **empty** (no randomness in clean; "seed" then always means "corruption
+  seed"), which is what `condition_id` and `make_result_frame` already do. Fast tests 71 passed after the change.
+- **Suggested check:** Run `python -m src.stats` twice on the same results and confirm the CSV tables are identical
+  (same seed → same CIs).
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_

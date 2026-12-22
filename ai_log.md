@@ -382,3 +382,12 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Check:** _(humans)_
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
+
+### [CLOVIS] 2026-12-22 — Tests for `tagging.py` partly written by the AI 
+- **AI output:** In `tests/test_tagging.py`: the tests for `is_sentiment`, `eligible_indices` and `has_enough_words`.
+  The AI also planted 12 bugs one at a time in a copy of `tagging.py`: every bug made at least one test fail.
+- **Suggested check:** Work out the expected positions by hand. Plant a few bugs (e.g. `split()` instead of
+  `split(" ")`) and confirm that a test fails.
+- **Check:** ive read it
+- **Result:** it works
+- **Correction / Re-check / Impact:** no impact

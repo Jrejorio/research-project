@@ -578,3 +578,25 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Check:** _(humans)_
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
+
+### [CLOVIS] 2026-12-23 — Tests for `corrupt.py` written by the AI
+- **AI output:** All of `tests/test_corrupt.py` (18 test functions, 39 cases). The AI also planted 22 bugs one at a time
+  in a copy of `corrupt.py` (e.g. `round()` instead of rounding half up, `location` ignored, unsorted positions): every
+  bug made at least one test fail. Not covered: whether the typos look natural, and typos that create another real word.
+- **Suggested check:** Work out by hand the expected sets for `movie` and `a.`, and the counts 0 / 1 / 2 for the
+  8-word sentence. Plant 3 bugs of our own and note which test fails for each.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### [CLOVIS] 2026-12-23 — Design choices in `corrupt.py` proposed by the AI
+- **AI output:** (1) The rate applies to words containing at least one letter, rounded half up; at 5 %, 167 of the 872
+  reviews then get no typo. (2) The `KEYBOARD_NEIGHBOURS` map (QWERTY). (3) A typo is redrawn if it leaves the word
+  unchanged or creates a protected word (`hot` → `not`). (4) One generator per sentence in `run.py`:
+  `random.Random(f"{seed}-{id}")`. (1) and (4) still need a team decision. `corrupt.py` itself was written by Clovis,
+  with AI explanations and review.
+- **Suggested check:** Compare the map with a real QWERTY keyboard. Recount the reviews without typos at 5 %. Read
+  20 corrupted reviews and judge whether the typos look natural.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_

@@ -428,3 +428,153 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
 
+
+### 2026-12-23 — Batched vs unbatched failure in fp16: diagnosis
+- **AI output:** Diagnostic cell (`notes/batch_diagnostic.md`, run on Colab by G.) comparing batched vs one-by-one
+  label log-probs on 3 reviews, fp16 vs float32, with and without `position_ids` built from the attention mask.
+  AI reading of the output: the failure is **fp16 rounding, not a code bug**. (1) float32 stays below 1e-4 for 1.5B
+  with or without position IDs; fp16 is about 1e-2 to 3e-2 either way. (2) The fp16 gaps are exactly 2^-6 ≈ 0.0156
+  and 2^-5 ≈ 0.031, the spacing between fp16 numbers of size 16–64, i.e. one rounding step of the logits, which are
+  computed in fp16 before `.float()`. So 1e-4 can't be reached in fp16 whatever the code does. (3) `position_ids`
+  has no consistent effect (expected: Qwen uses rotary embeddings, which depend only on distances between tokens, so
+  a shift shared by all real tokens cancels out exactly). This corrects the AI's earlier claim that position IDs were a
+  likely cause. (4) Predictions never changed. In the existing clean CSVs, the smallest |logp_pos − logp_neg| is
+  about 0.05 (1.5B) and 0.06 (3B), and 1–2 sentences per model are below 0.125, so batch composition could flip
+  at most a very small number of clean predictions. The 3B float32 run ran out of memory and was not seen.
+  Proposed: no change to `score_batch`; keep the clean CSVs; change the invariant to "within 1e-4 in float32; in
+  fp16, same predictions and within a few fp16 steps (e.g. 0.1)". This is an invariant change to agree as a team.
+- **Suggested check:** Rerun the clean baseline with `--batch-size 1` into a separate folder and count predictions
+  that differ from the batch-16 CSV (expect 0, or very few among the near-tie sentences). Check the fp16 spacing
+  claim yourself: `np.spacing(np.float16(20))` and `np.spacing(np.float16(40))`.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Invariant change: batched vs unbatched tolerance (agreed by the team)
+- **AI output:** Following the diagnosis above, G. and C. agreed to change the CLAUDE.md invariant from "within 1e-4"
+  to "within 1e-4 in float32; in fp16, same predictions and within 0.1". Changed: `tests/test_score.py`
+  (`ATOL` per dtype, shared helper `check_batched_vs_unbatched` that also asserts identical predictions,
+  `test_batched_matches_unbatched` now uses the model's dtype, new `test_batched_matches_unbatched_float32_gpu` runs the
+  strict 1e-4 check on GPU with 1.5B in float32), CLAUDE.md (invariant + decisions), PLAN.md (Status). `score.py`
+  and the clean CSVs are unchanged. The new slow tests have **not been run yet** (no GPU locally); fast suite 150 passed.
+- **Suggested check:** Run `pytest -q -m slow -s` on Colab: all slow tests should pass, including the new float32
+  test. Make sure 0.1 is not hiding anything: compare it with the gaps the diagnostic printed (≈0.031 max) and with
+  the smallest clean margins (≈0.05–0.06).
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Tests for run.py part 2, written before the code (`tests/test_run.py`)
+- **AI output:** Plan for `run.py` part 2 in `notes/run_plan.md`. 10 tests for its steps 1–2, each skipped until
+  the function exists: `build_conditions` (clean first, unique IDs, typo grid = 18 rate + 12 count conditions as in
+  PLAN §2), `known_conditions` covers the grid, `load_lexicon` (real nltk lexicon; skipped if not downloaded),
+  `h1_subset` (toy cases worked out by hand, then checked against `tagging.has_enough_words`; the subset shrinks
+  as k grows), `pilot_subset` (200 rows, sorted, same seed gives the same sample, a different seed a different one,
+  too large raises), `subset_for` (all rows for clean/rate conditions; **identical subset for the sentiment and
+  other arms**, the H1 invariant). `fake_env` now replaces `load_lexicon` with a toy lexicon.
+- **Suggested check:** Recount one toy case by hand: which words of "a fun , good movie with a dull plot ." are
+  sentiment vs other under the toy lexicon {good, bad, dull, fun}, and for which k it qualifies. Check that the
+  expected grid matches PLAN §2 (rates, locations, k, seeds) and not just the code.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Test run on G.'s run.py part 2 (steps 1–2) and two new tests
+- **AI output:** Ran `pytest -q` on G.'s `build_conditions`, `known_conditions`, `load_lexicon`, `h1_subset`,
+  `pilot_subset`, `subset_for` and the new `main` wiring (code not changed by the AI). Findings reported to G.:
+  (1) `build_conditions` creates grammar × sentiment conditions, which `condition_id` forbids; this one bug makes 8
+  tests fail, including every `main` test. (2) `main` checks `is_done` against all IDs, so a complete H1 file
+  (subset only) would be reported as incomplete on a rerun. (3) `pilot_subset` doesn't sort by id; the test passed
+  only because its toy data was already sorted. (4) Looping over `{...}` sets gives a condition order that can change
+  between Python runs (string hashing). Added 2 tests: `test_pilot_subset_sorted_even_if_data_is_not` and
+  `test_main_skips_a_complete_h1_file`. In a scratch copy with finding (1) removed, exactly these 2 tests still fail,
+  as expected. Also noted: grammar conditions were added to the grid before the team decided which ones exist.
+- **Suggested check:** After the fixes, rerun `pytest -q`. For finding (2), remove the fix again and confirm
+  `test_main_skips_a_complete_h1_file` fails.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Step 4 interface and tests, written before corrupt.py exists (`tests/test_run.py`)
+- **AI output:** Assumptions about Clovis's `corrupt()` (signature and return value; per-sentence seed derived from
+  the condition seed and the sentence id; the instruction corrupted once per sentence) and the step 4 interface
+  (`corrupt_text`, `corruption_path(cid, out_dir)`, `make_corruptions`, `get_corruptions`,
+  `reviews_for(..., corruptions)`, `instructions_for`), written in `notes/run_plan.md`. 17 tests, each skipped until
+  its function exists: what `corrupt_text` passes to a fake `src.corrupt` module, including the per-sentence seed;
+  the corruption table (columns, order, JSON indices, instruction case, clean raises); `get_corruptions` (builds
+  once, then reuses without calling corrupt, raises on an incomplete file, keeps "NA"/"null" texts exactly); matching
+  by id, not by row; `main` end to end with a fake model and a fake corrupt (corruption shared by both models,
+  corrupted instruction in the system message, H1 subset only, `--limit` stays in `debug/`, skip doesn't corrupt).
+  The existing fake prompt now includes the system message. Checked in a scratch copy: all pass against an AI
+  reference implementation (not given to G.); 7 of 8 deliberately broken versions fail at least one test. Not
+  caught: seed = condition seed + id (passes, as every sentence and every seed still gets its own seed).
+  Without step 4 code: 82 passed, 17 skipped.
+- **Suggested check:** When Clovis's `corrupt.py` lands, compare its real signature and seed handling with the three
+  assumptions in `notes/run_plan.md`; any difference means changing `corrupt_text` and the two `corrupt_text` tests.
+  Read `fake_corrupt_text` and check that it can't hide a real bug (e.g. it changes every word).
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Local STAND-IN `src/corrupt.py` for the Gate A pilot (not pushed)
+- **AI output:** At G.'s request, a temporary `src/corrupt.py` (typos only) while Clovis's version isn't ready,
+  plus `tests/test_corrupt_standin.py` (29 tests). Both are listed in `.git/info/exclude` (local ignore, never
+  pushed) rather than `.gitignore`, so Clovis's real `corrupt.py` is not ignored on his machine. Signature as in
+  the plan's assumption 1, plus a `lexicon=` keyword needed for sentiment/other (a gap in assumption 1: `corrupt()`
+  can't find sentiment words without the lexicon). AI defaults, which are Clovis's to decide in the real version: rate =
+  share of eligible words, rounded half up (so 0 words for very short reviews); one typo per chosen word, operation
+  drawn uniformly from swap/delete/insert/keyboard neighbour; QWERTY neighbour map. Tests cover the CLAUDE.md
+  invariants: deterministic per seed, different seeds differ, rate within ±1 word (on 150 real SST-2 sentences),
+  exactly k words of the right kind, changed words differ, unchanged words byte-identical, protected words never
+  changed. Any pilot result made with it depends on these defaults.
+- **Suggested check:** Read 20 stand-in corruptions of real reviews and judge whether they look like natural typos.
+  Compare the pilot's corruption file with Clovis's version once it exists (same rate definition?). Before pulling
+  Clovis's `corrupt.py`, delete both stand-in files.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Step 4 tests follow G.'s ordering choice; step 5 (pilot) tests
+- **AI output:** G. chose to put corruption rows in subset order inside `get_corruptions` (reorder by id after reading)
+  instead of matching by id in `reviews_for`/`instructions_for`. The "reversed order" test moved accordingly:
+  `test_get_corruptions_returns_subset_order_even_if_file_is_not` reverses the file on disk. Step 5 interface added to
+  `notes/run_plan.md` (`PILOT_CONDITIONS`, `PILOT_N = 200`, `PILOT_SEED = 0`, `--pilot` + `--limit` rejected, Gate A
+  report printed even when both files were already complete) with 4 tests, skipped until the constants exist. Checked
+  in a scratch copy: all 102 run.py tests pass against an AI reference with a pilot (not given to G.).
+  Test run on G.'s step 4 code: 11 failures, reported to G. (empty `corrupt_text`; `make_corruptions` changes the
+  caller's DataFrame, keeps extra columns, doesn't use INSTRUCTION for instruction conditions, doesn't raise for clean;
+  `get_corruptions` checks the corruption file with the results-file check (`is_done`); `instructions_for` returns
+  reviews instead of INSTRUCTION).
+- **Suggested check:** After the fixes, run `pytest -q`; then a `--pilot` run on Colab, and open
+  `results/pilot/corruptions/typo_review_r20_s0.csv` to read 10 corruptions by eye.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Colab notebook: lexicon download and Gate A pilot cells
+- **AI output:** `colab_run.ipynb`: new step 4b downloads the NLTK opinion lexicon (needed by every `run.py` run now,
+  since `main` loads the lexicon); new step 11 copies the local stand-in `corrupt.py` from
+  `MyDrive/prompt-errors/standin/` into `src/` (never over a real `corrupt.py` from the repo), runs
+  `python -m src.run --model qwen1.5b --pilot`, and shows 10 random rows of the pilot corruption file to read by eye.
+- **Suggested check:** On Colab, check that the copy cell prints "Using the AI STAND-IN", that the second pilot run
+  prints `skip` for both conditions plus the Gate A line, and read the 10 corruptions.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Step 5: Gate A pilot in `run.py` (fixes to G.'s draft)
+- **AI output:** At G.'s request, finished step 5 in `src/run.py`, starting from G.'s draft. Fixed: constants on one
+  line (syntax error); `parse_args` rejected every `--limit` run (`args.pilot is not None` is always true, as
+  `store_true` gives False); in the pilot branch `known` was a list (`known[cid]` crashed), `data`/`lexicon` were
+  never loaded and the skip check used the full data. Now `main` replaces `data` with
+  `pilot_subset(data, n=PILOT_N, seed=PILOT_SEED)` and `out_dir` with `PILOT_DIR`, so the skip check, the corruption
+  file and the scoring use the same sentences. The old loop moved unchanged to `run_conditions()`.
+  New `report_gate_a()` reads both pilot CSVs back (paired by id), prints both accuracies, the drop in points and
+  whether it is below `GATE_A_MIN_DROP = 2.0` (PLAN §4); it runs even when nothing was left to score.
+  `pytest -q`: 211 passed, 2 skipped (both replaced by newer tests).
+- **Suggested check:** On Colab, check that the printed accuracies match a by-hand computation from the two CSVs in
+  `results/pilot/` (`(pred == gold).mean()` on each, same 200 IDs in both); check that `--pilot` with `--limit 10`
+  is refused; read `run_conditions` against the old `main` loop to check that nothing changed for non-pilot runs.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_

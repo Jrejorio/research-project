@@ -181,16 +181,40 @@ def test_score_batch_output(loaded):
     assert (np.exp(logp_pos) + np.exp(logp_neg) <= 1 + 1e-4).all()
 
 
-@pytest.mark.slow
-def test_batched_matches_unbatched(loaded):
-    """CLAUDE.md invariant: batched and unbatched scores agree within 1e-4 (mixed lengths -> real padding)."""
-    model, tok, label_ids = loaded
-    reviews = [SHORT_REVIEW, LONG_REVIEW, OBVIOUS[3][0]]
+# CLAUDE.md invariant (agreed 2026-12-23): within 1e-4 in float32; in fp16, same predictions and within 0.1.
+# fp16 logits of size 16-64 are rounded in steps of 0.016-0.031 (np.spacing), so 1e-4 is out of reach in fp16.
+ATOL = {torch.float32: 1e-4, torch.float16: 0.1}
+
+
+def check_batched_vs_unbatched(model, tok, label_ids) -> None:
+    """Assert batched and one-by-one scores agree (tolerance from the model's dtype) and give the same labels."""
+    atol = ATOL[model.dtype]
+    reviews = [SHORT_REVIEW, LONG_REVIEW, OBVIOUS[3][0]]          # mixed lengths -> real padding
     batch_pos, batch_neg = score_np(model, tok, label_ids, reviews)
     for i, review in enumerate(reviews):
         one_pos, one_neg = score_np(model, tok, label_ids, [review])
-        assert abs(batch_pos[i] - one_pos[0]) < 1e-4, f"logp_pos differs for review {i}"
-        assert abs(batch_neg[i] - one_neg[0]) < 1e-4, f"logp_neg differs for review {i}"
+        assert abs(batch_pos[i] - one_pos[0]) < atol, f"logp_pos differs for review {i} ({model.dtype})"
+        assert abs(batch_neg[i] - one_neg[0]) < atol, f"logp_neg differs for review {i} ({model.dtype})"
+        assert predict(batch_pos[i:i + 1], batch_neg[i:i + 1])[0] == predict(one_pos, one_neg)[0], \
+            f"prediction differs for review {i} ({model.dtype})"
+
+
+@pytest.mark.slow
+def test_batched_matches_unbatched(loaded):
+    """Batched vs unbatched in the dtype of the run (fp16 on GPU, float32 on CPU)."""
+    check_batched_vs_unbatched(*loaded)
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="on CPU the test above already runs in float32")
+def test_batched_matches_unbatched_float32_gpu():
+    """The strict 1e-4 check on GPU, in float32. 1.5B only: 3B in float32 doesn't fit next to the fp16 model."""
+    model, tok, label_ids = load_model(MODELS[0], "cuda", torch.float32, INSTRUCTION, SHORT_REVIEW)
+    try:
+        check_batched_vs_unbatched(model, tok, label_ids)
+    finally:
+        del model
+        torch.cuda.empty_cache()
 
 
 @pytest.mark.slow

@@ -9,6 +9,9 @@ import io
 import argparse
 import os
 from pathlib import Path
+from nltk.corpus import opinion_lexicon
+from src.tagging import has_enough_words, tokenize
+import json
 
 MODELS = {"qwen1.5b": "Qwen/Qwen2.5-1.5B-Instruct", "qwen3b": "Qwen/Qwen2.5-3B-Instruct"}
 
@@ -26,6 +29,11 @@ DEBUG_DIR = RESULTS_DIR / "debug"
 DEFAULT_BATCH_SIZE = 16
 
 CLEAN = {"error_type": "none", "location": "none", "rate": None, "k": None, "seed": None}
+
+PILOT_CONDITIONS = ["clean", "typo_review_r20_s0"]
+PILOT_N = 200
+PILOT_SEED = 0
+GATE_A_MIN_DROP = 2.0      # accuracy points (PLAN §4): a smaller drop triggers the fallback
 
 def load_sst2(path):
     sst2 = load_dataset("parquet", data_files=f"data/sst2/data/{path}.parquet")["train"]
@@ -175,18 +183,6 @@ def write_csv_atomic(df: pd.DataFrame, path: Path) -> None:
     os.replace(tmp, path)
 
 
-def known_conditions() -> dict:
-    """Condition ID -> condition dict, for the conditions main() can run today."""
-    return {condition_id(**CLEAN): CLEAN}
-
-
-def reviews_for(cond: dict, subset: pd.DataFrame) -> list:
-    """The review texts to score for a condition, in subset order."""
-    if cond["error_type"] == "none":
-        return subset["sentence"].tolist()
-    raise NotImplementedError("corrupted conditions need corrupt.py (results/corruptions/{condition_id}.csv)")
-
-
 def pick_device() -> tuple:
     """GPU + fp16 if available (the real setup), else CPU + float32."""
     if torch.cuda.is_available():
@@ -209,32 +205,166 @@ def parse_args(argv=None) -> argparse.Namespace:
         parser.error("--batch-size must be >= 1")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be >= 1")
+    if args.pilot and args.limit is not None:           # store_true gives False, never None
+        parser.error("--pilot already uses a fixed subset: don't combine it with --limit")
     return args
 
+def build_conditions():
+    conditions = [{"error_type": "none", "location": "none", "rate": None, "k": None, "seed": None}]
+    for error_type in {"typo"}:
+        for location in {"instruction", "review"}:
+            for rate in {0.05, 0.10, 0.20}:
+                for seed in {0, 1, 2}:
+                    conditions.append({"error_type": error_type,
+                                       "location": location,
+                                       "rate": rate,
+                                       "k": None,
+                                       "seed": seed})
+        for location in {"sentiment", "other"}:
+            for k in {1, 2}:
+                for seed in {0, 1, 2}:
+                    conditions.append({"error_type": error_type,
+                                        "location": location,
+                                        "rate": None,
+                                        "k": k,
+                                        "seed": seed})
+    return conditions
+
+def known_conditions():
+    return {condition_id(**c): c for c in build_conditions()}
+
+def load_lexicon():
+    positive, negative = opinion_lexicon.positive(), opinion_lexicon.negative()
+    return set(positive + negative)
+
+def h1_subset(data, k, lexicon):
+    return data[[has_enough_words(tokenize(s), k, lexicon) for s in data["sentence"]]]
+
+def pilot_subset(data, n=200, seed=0):
+    if n > len(data):
+        raise ValueError("n > len(data)")
+    rng = np.random.default_rng(seed)                            
+    chosen = rng.choice(data["id"].to_numpy(), size=n, replace=False)  
+    mask = data["id"].isin(chosen)
+    subset = data[mask]
+    subset = subset.sort_values("id")
+    return subset
+
+def subset_for(cond, data, lexicon):
+    if cond["error_type"] == "none":
+        return data
+    elif cond["rate"] is not None:
+        return data
+    else:
+        return h1_subset(data, cond["k"], lexicon)
+
+def corrupt_text(text: str, cond: dict, sentence_id: int) -> tuple[str, list[int]]:
+    """Corrupt one text for one condition; the only place run.py calls corrupt.py."""
+    from src.corrupt import corrupt      # imported here, so run.py still imports without corrupt.py
+    seed = int(cond["seed"] * 1000003 + int(sentence_id))
+    return corrupt(text, cond["location"], cond["error_type"], rate=cond["rate"], k=cond["k"], seed=seed)
+
+def corruption_path(cid, out_dir):
+    return Path(out_dir / "corruptions" / f"{cid}.csv")
+
+def make_corruptions(cond, subset):
+    if cond["error_type"] == "none":
+        raise ValueError("can't corrupt with clean condition")
+    if cond["location"] == "instruction":
+        corr = [corrupt_text(INSTRUCTION, cond, sentence_id)for text, sentence_id in zip(subset["sentence"], subset["id"])]
+        return pd.DataFrame({"id": subset["id"],
+                             "original": [INSTRUCTION]*len(subset),
+                             "corrupted": [corr[i][0] for i in range(len(corr))],
+                             "changed_indices": [json.dumps(corr[i][1]) for i in range(len(corr))]})
+    else:
+        corrupted = pd.DataFrame({"id": subset["id"],
+                                    "original": subset["sentence"]})
+        corr = [corrupt_text(text, cond, sentence_id) for text, sentence_id in zip(subset["sentence"], subset["id"])]
+        corrupted["corrupted"] = [corr[i][0] for i in range(len(corr))]
+        corrupted["changed_indices"] = [json.dumps(corr[i][1]) for i in range(len(corr))]
+    return corrupted
+
+def get_corruptions(cond, subset, out_dir):
+    path = corruption_path(condition_id(**cond), out_dir) 
+    if path.exists():
+        corruptions = pd.read_csv(path, keep_default_na=False)
+        check_complete(corruptions, subset["id"], filled_cols=("original", "corrupted", "changed_indices"), single_value_cols=())
+        corruptions = corruptions.set_index("id").loc[subset["id"].tolist()].reset_index()
+        return corruptions
+    else:
+        corruptions = make_corruptions(cond, subset)
+        write_csv_atomic(corruptions, path)
+        return corruptions
+
+def reviews_for(cond, subset, corruptions=None):
+    if (cond["error_type"] != "none") and (corruptions is None):
+        raise ValueError("corrupted condition but corruptions is None")
+    if (cond["error_type"]  == "none") or (cond["location"] == "instruction"):
+        reviews = subset["sentence"].tolist()
+    elif cond["location"] in {"review", "sentiment", "other"}:
+        reviews = corruptions["corrupted"].tolist()
+    return reviews
+
+def instructions_for(cond, subset, corruptions=None):
+    if (cond["error_type"] != "none") and (corruptions is None):
+        raise ValueError("corrupted condition but corruptions is None")
+    if (cond["location"] == "instruction"):
+        instructions = corruptions["corrupted"].tolist()
+    elif (cond["location"] in {"review", "sentiment", "other"}) or (cond["error_type"] == "none"):
+        instructions = [INSTRUCTION]*len(subset)
+    return instructions
 
 def main(argv=None) -> None:
     """Run the requested conditions for one model, skipping those already complete."""
     args = parse_args(argv)
     if INSTRUCTION is None:
         raise ValueError("INSTRUCTION is not set in run.py: agree on the fixed instruction first (PLAN §2)")
-    if args.pilot:
-        raise NotImplementedError("the pilot needs corrupt.py (typo_review_r20_s0 on 200 sentences)")
-
+    cids = PILOT_CONDITIONS if args.pilot else args.conditions
     known = known_conditions()
-    unknown = [c for c in args.conditions if c not in known]
+    unknown = [c for c in cids if c not in known]
     if unknown:
         raise ValueError(f"unknown condition IDs: {unknown}. Known: {sorted(known)}")
 
     data = load_sst2(SST2_FILE)
+    lexicon = load_lexicon()
     out_dir = RESULTS_DIR
     if args.limit is not None:
         data = data.sort_values("id").head(args.limit).reset_index(drop=True)
         out_dir = DEBUG_DIR
+    if args.pilot:
+        # Shrink the data itself: both pilot conditions are clean / rate-based, so subset_for() keeps all of it,
+        # and the skip check, the corruption file and the scoring all use the same 200 sentences.
+        data = pilot_subset(data, n=PILOT_N, seed=PILOT_SEED).reset_index(drop=True)
+        out_dir = PILOT_DIR
 
+    run_conditions(args, cids, known, data, lexicon, out_dir)
+    if args.pilot:
+        report_gate_a(out_dir, args.model)      # also when both files were already complete
+
+
+def report_gate_a(out_dir: Path, model_short: str) -> None:
+    """Print the Gate A line: clean accuracy minus corrupted accuracy on the pilot, paired by id."""
+    clean_cid, corrupted_cid = PILOT_CONDITIONS
+    clean = pd.read_csv(out_dir / f"{model_short}__{clean_cid}.csv").set_index("id")
+    corrupted = pd.read_csv(out_dir / f"{model_short}__{corrupted_cid}.csv").set_index("id")
+    if set(clean.index) != set(corrupted.index):
+        raise ValueError("Gate A: the two pilot files don't cover the same sentence IDs")
+    corrupted = corrupted.loc[clean.index]
+    acc_clean = (clean["pred"] == clean["gold"]).mean()
+    acc_corrupted = (corrupted["pred"] == corrupted["gold"]).mean()
+    drop = 100 * (acc_clean - acc_corrupted)
+    verdict = "fallback TRIGGERED (PLAN §5)" if drop < GATE_A_MIN_DROP else "no fallback"
+    print(f"Gate A ({model_short}, n={len(clean)}): accuracy {clean_cid} {acc_clean:.3f}, "
+          f"{corrupted_cid} {acc_corrupted:.3f}, drop {drop:.1f} points "
+          f"(threshold {GATE_A_MIN_DROP:g}) -> {verdict}")
+
+
+def run_conditions(args, cids, known, data, lexicon, out_dir) -> None:
+    """Score each condition in cids whose CSV isn't complete yet; load the model only if something is left."""
     todo = []
-    for cid in args.conditions:
+    for cid in cids:
         path = out_dir / f"{args.model}__{cid}.csv"
-        if is_done(path, data["id"].tolist()):
+        if is_done(path, subset_for(known[cid], data, lexicon)["id"].tolist()):
             print(f"skip {cid}: {path} is complete")
         else:
             todo.append((cid, path))
@@ -248,8 +378,13 @@ def main(argv=None) -> None:
 
     for cid, path in todo:
         cond = known[cid]
-        subset = data  
-        prompts = [render_prompt(tok, build_messages(INSTRUCTION, r)) for r in reviews_for(cond, subset)]
+        subset = subset_for(cond, data, lexicon)
+        if cond["error_type"] == "none":
+            corruptions = None
+        else:
+            corruptions = get_corruptions(cond, subset, out_dir)
+        prompts = [render_prompt(tok, build_messages(instruction, review)) for instruction, review in zip(instructions_for(cond, subset, corruptions), 
+                                                                                                          reviews_for(cond, subset, corruptions))]
         logp_pos, logp_neg = score_all(model, tok, label_ids, prompts, args.batch_size)
         df = make_result_frame(subset, cond, args.model, logp_pos, logp_neg)
         check_complete(df, subset["id"].tolist())

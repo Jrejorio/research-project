@@ -382,3 +382,39 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Check:** _(humans)_
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-22 — AI check of the clean baseline files produced on Colab
+- **AI output:** Downloaded `qwen1.5b__clean.csv`, `qwen3b__clean.csv` and `baseline.csv` from Google Drive (read-only)
+  and checked the two result files with code independent of `stats.py`, against the local SST-2 file: contract
+  columns in order; 872 unique IDs equal to the SST-2 `idx` set; `gold` equals the SST-2 label for every ID;
+  `pred == (logp_pos > logp_neg)` on every row, no ties; all log-probs ≤ 0, none missing; `rate` / `k` / `seed` empty.
+  Accuracy and share of positive predictions recomputed from the rows match `baseline.csv`. Label mass
+  p(positive) + p(negative) is ≥ 0.99 for every sentence for both models, so the 0.5 threshold of `test_label_mass` is
+  far from binding with this instruction. Observations for the analysis (numbers live in `baseline.csv`): the 1.5B
+  model is more accurate than the 3B model on clean data, and the 3B model leans towards `negative` (more false
+  negatives than false positives). **Not seen by the AI:** the Colab cell outputs (test results, library versions).
+- **Suggested check:** Open both CSVs and recompute accuracy yourself (e.g. a spreadsheet `=AVERAGE` of
+  `pred = gold`). Record whether `pytest -q -m slow` passed on Colab, in particular batched vs unbatched within 1e-4
+  in fp16.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Tests for run.py (`tests/test_run.py`)
+- **AI output:** `tests/test_run.py`, 70 fast tests, no model loaded. Covers: `condition_id` (8 valid IDs including
+  `0.07 → r7` and numpy ints, 20 invalid inputs, uniqueness over the whole design grid); `score_all` with a fake
+  scorer (batches 2+2+1, batch size doesn't change scores); `make_result_frame` (column order, `Int64`, clean has
+  empty rate/k/seed, pairing with a non-sorted, non-contiguous toy subset, length mismatch, CSV round trip);
+  `check_complete` (missing / duplicate / extra IDs, empty cells, two condition IDs or models in one file);
+  `is_done`; `write_csv_atomic` (a simulated crash mid-write leaves the old file untouched); `reviews_for`;
+  `parse_args`; `main` end to end with a fake model (writes a complete file, skips without loading the model,
+  raises on an incomplete file, `--limit` writes to `debug/` with the smallest IDs, unknown IDs rejected before
+  loading); `load_sst2` on the real file (872 rows, unique IDs, labels 0/1; skipped if `data/` is absent).
+  One of my own tests was wrong at first (swapping an ID triggers "missing" before "unexpected") and was fixed.
+  Full fast suite: 141 passed locally.
+- **Suggested check:** Break `run.py` on purpose and confirm a test fails, e.g. change `min` to `max` in
+  `score_all`, drop the `.to_numpy()` on `subset["id"]` in `make_result_frame`, or remove the `os.replace` in
+  `write_csv_atomic`; revert after each. Check that the fake scorer in the tests can't make a wrong `run.py` look right.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_

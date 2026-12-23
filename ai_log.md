@@ -578,3 +578,45 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Check:** _(humans)_
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
+
+### [CLOVIS] 2026-12-23 — Tests for `corrupt.py` written by the AI
+- **AI output:** All of `tests/test_corrupt.py` (18 test functions, 39 cases). The AI also planted 22 bugs one at a time
+  in a copy of `corrupt.py` (e.g. `round()` instead of rounding half up, `location` ignored, unsorted positions): every
+  bug made at least one test fail. Not covered: whether the typos look natural, and typos that create another real word.
+- **Suggested check:** Work out by hand the expected sets for `movie` and `a.`, and the counts 0 / 1 / 2 for the
+  8-word sentence. Plant 3 bugs of our own and note which test fails for each.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### [CLOVIS] 2026-12-23 — Design choices in `corrupt.py` proposed by the AI
+- **AI output:** (1) The rate applies to words containing at least one letter, rounded half up; at 5 %, 167 of the 872
+  reviews then get no typo. (2) The `KEYBOARD_NEIGHBOURS` map (QWERTY). (3) A typo is redrawn if it leaves the word
+  unchanged or creates a protected word (`hot` → `not`). (4) One generator per sentence in `run.py`:
+  `random.Random(f"{seed}-{id}")`. (1) and (4) still need a team decision. `corrupt.py` itself was written by Clovis,
+  with AI explanations and review.
+- **Suggested check:** Compare the map with a real QWERTY keyboard. Recount the reviews without typos at 5 %. Read
+  20 corrupted reviews and judge whether the typos look natural.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — `test_run.py` updated for Clovis's `corrupt()` signature (`lexicon`, `rng`)
+- **AI output:** At G.'s request, after G. adapted `corrupt_text(text, cond, sentence_id, lexicon)` and passed the
+  lexicon through `make_corruptions` / `get_corruptions`. The `fake_corrupt` fixture now **requires** a 4th argument
+  `lexicon` (no default), so a caller that forgets it fails; every `make_corruptions` / `get_corruptions` call passes
+  `TOY_LEXICON`. The fake `corrupt()` has Clovis's signature (`text, location, error_type, lexicon, rng, rate, k`),
+  patched both as `run.corrupt` and in `sys.modules`. New/rewritten tests: the fake's signature equals the real one;
+  the condition and the **same** lexicon object are passed; `rng` is a fresh `random.Random` per call (same draws
+  for the same (seed, id), 872 different streams, 3 seeds differ); two tests call the **real** `corrupt()` through
+  `corrupt_text` (deterministic, changed indices = words that differ; k = 1 on sentiment hits a lexicon word); two
+  `main` / `make_corruptions` tests check the lexicon reaches `corrupt_text`. `pytest -q`: 224 passed, 2 skipped.
+  Checked in a scratch copy: 6 deliberately broken `run.py` versions each fail at least one test (`seed=` instead
+  of `rng=`; lexicon not passed in `make_corruptions`; one shared rng; lexicon reloaded inside; seed ignoring the
+  sentence id; the `random` module as rng).
+- **Suggested check:** Read `test_corrupt_text_with_real_corrupt_uses_the_lexicon` and check that it would fail if
+  `corrupt()` picked a non-lexicon word (`clever`, `funny` are left out of the lexicon on purpose). Ask Clovis
+  whether his tokenizer always splits on single spaces for SST-2 text (the real-corrupt test assumes it).
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_

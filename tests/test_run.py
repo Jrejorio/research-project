@@ -1,6 +1,7 @@
 """Tests for src/run.py. No model is loaded: scoring is replaced by a fake where needed."""
 import inspect
 import json
+import random
 import sys
 import types
 from pathlib import Path
@@ -493,7 +494,8 @@ def test_main_skips_a_complete_h1_file(fake_env, capsys):
 
 
 # ======================================================================================================
-# Step 4 (notes/run_plan.md): corruption files. corrupt.py doesn't exist yet: corrupt_text is replaced by a fake.
+# Step 4 (notes/run_plan.md): corruption files. Most tests replace corrupt_text with a fake, so they check run.py's
+# plumbing, not Clovis's corrupt(); two tests at the end of the corrupt_text section call the real corrupt().
 # ======================================================================================================
 
 REVIEW_COND = dict(error_type="typo", location="review", rate=0.10, k=None, seed=0)       # typo_review_r10_s0
@@ -509,11 +511,14 @@ def fake_corrupt_text(text, cond, sentence_id):
 
 @pytest.fixture
 def fake_corrupt(monkeypatch):
-    """Replace corrupt_text with the fake; return the list of (text, cond, sentence_id) calls."""
+    """Replace corrupt_text with the fake; return the list of (text, cond, sentence_id, lexicon) calls.
+
+    lexicon has no default on purpose: a caller that forgets to pass it gets a TypeError, as with the real one.
+    """
     calls = []
 
-    def recording(text, cond, sentence_id):
-        calls.append((text, dict(cond), sentence_id))
+    def recording(text, cond, sentence_id, lexicon):
+        calls.append((text, dict(cond), sentence_id, lexicon))
         return fake_corrupt_text(text, cond, sentence_id)
 
     monkeypatch.setattr(run, "corrupt_text", recording, raising=False)
@@ -527,45 +532,87 @@ def needs_arg(func_name, arg):
     return pytest.mark.skipif(not ok, reason=f"not written yet: {func_name}(..., {arg})")
 
 
-# ---------- corrupt_text: what it passes to Clovis's corrupt() (a fake src.corrupt module) ----------
+# ---------- corrupt_text: what it passes to Clovis's corrupt() ----------
+
+# Clovis's signature (branch cloclo, 2026-12-23). The fake below must keep the same parameters: checked by
+# test_fake_corrupt_has_the_real_signature, so the fake can't drift away from the real function unnoticed.
+CORRUPT_PARAMS = ["text", "location", "error_type", "lexicon", "rng", "rate", "k"]
+
 
 @pytest.fixture
 def fake_corrupt_module(monkeypatch):
-    """Put a fake src.corrupt in sys.modules; return the list of calls it received (as dicts)."""
+    """Replace Clovis's corrupt() with a fake; return the list of calls it received (as dicts).
+
+    Patched both as run.corrupt (import at the top of run.py) and in sys.modules (import inside corrupt_text),
+    so the tests work wherever run.py imports it. The fake draws 64 bits from rng, to compare rng states.
+    """
     calls = []
 
-    def corrupt(text, location, error_type, rate=None, k=None, seed=None):
-        calls.append(dict(text=text, location=location, error_type=error_type, rate=rate, k=k, seed=seed))
+    def corrupt(text, location, error_type, lexicon, rng, rate=None, k=None):
+        calls.append(dict(text=text, location=location, error_type=error_type, lexicon=lexicon, rng=rng,
+                          rate=rate, k=k, draw=rng.getrandbits(64)))
         return text + " !", [0]
 
     module = types.ModuleType("src.corrupt")
     module.corrupt = corrupt
     monkeypatch.setitem(sys.modules, "src.corrupt", module)
+    monkeypatch.setattr(run, "corrupt", corrupt, raising=False)
     return calls
 
 
-@needs("corrupt_text")
-def test_corrupt_text_passes_the_condition(fake_corrupt_module):
-    out = run.corrupt_text("a good film .", REVIEW_COND, 42)
+def test_fake_corrupt_has_the_real_signature():
+    from src.corrupt import corrupt
+    assert list(inspect.signature(corrupt).parameters) == CORRUPT_PARAMS
+
+
+@needs_arg("corrupt_text", "lexicon")
+def test_corrupt_text_passes_the_condition_and_lexicon(fake_corrupt_module):
+    out = run.corrupt_text("a good film .", REVIEW_COND, 42, TOY_LEXICON)
     assert out == ("a good film . !", [0])
     (call,) = fake_corrupt_module
     assert call["text"] == "a good film ."
     assert (call["location"], call["error_type"], call["rate"], call["k"]) == ("review", "typo", 0.10, None)
-    run.corrupt_text("good fun .", SENT_COND, 17)
+    assert call["lexicon"] is TOY_LEXICON                                 # the caller's lexicon, not a reloaded one
+    run.corrupt_text("good fun .", SENT_COND, 17, TOY_LEXICON)
     assert (fake_corrupt_module[1]["location"], fake_corrupt_module[1]["k"]) == ("sentiment", 1)
 
 
-@needs("corrupt_text")
-def test_corrupt_text_per_sentence_seed(fake_corrupt_module):
-    """Assumption 2: an int seed, the same for the same (condition, sentence), different across sentences and seeds."""
-    def seed_for(cond_seed, sentence_id):
-        run.corrupt_text("a good film .", {**REVIEW_COND, "seed": cond_seed}, sentence_id)
-        return fake_corrupt_module[-1]["seed"]
+@needs_arg("corrupt_text", "lexicon")
+def test_corrupt_text_per_sentence_rng(fake_corrupt_module):
+    """A fresh random.Random per call: same (condition seed, sentence) -> same draws; else different draws."""
+    def draw_for(cond_seed, sentence_id):
+        run.corrupt_text("a good film .", {**REVIEW_COND, "seed": cond_seed}, sentence_id, TOY_LEXICON)
+        return fake_corrupt_module[-1]["draw"]
 
-    assert isinstance(seed_for(0, 42), int) and not isinstance(seed_for(0, 42), bool)
-    assert seed_for(0, 42) == seed_for(0, 42)
-    assert len({seed_for(0, i) for i in range(872)}) == 872               # every sentence its own seed
-    assert len({seed_for(s, 42) for s in (0, 1, 2)}) == 3                 # condition seeds give different seeds
+    run.corrupt_text("a good film .", REVIEW_COND, 42, TOY_LEXICON)
+    assert type(fake_corrupt_module[-1]["rng"]) is random.Random          # not the random module, not a seed
+    assert draw_for(0, 42) == draw_for(0, 42)                             # fresh rng each call, not a shared one
+    assert len({draw_for(0, i) for i in range(872)}) == 872               # every sentence its own stream
+    assert len({draw_for(s, 42) for s in (0, 1, 2)}) == 3                 # condition seeds give different streams
+
+
+# The two tests below call Clovis's real corrupt(): they check that run.py and corrupt.py fit together.
+LONG_REVIEW = "a good film with a great cast and a clever , funny script ."
+
+
+@needs_arg("corrupt_text", "lexicon")
+def test_corrupt_text_with_real_corrupt_is_deterministic():
+    a = run.corrupt_text(LONG_REVIEW, {**REVIEW_COND, "rate": 0.20}, 42, TOY_LEXICON)
+    assert a == run.corrupt_text(LONG_REVIEW, {**REVIEW_COND, "rate": 0.20}, 42, TOY_LEXICON)
+    corrupted, changed = a
+    assert corrupted != LONG_REVIEW and changed                           # 20 % of 11 words: at least 1 changed
+    before, after = LONG_REVIEW.split(" "), corrupted.split(" ")
+    assert [i for i, (x, y) in enumerate(zip(before, after)) if x != y] == list(changed)
+
+
+@needs_arg("corrupt_text", "lexicon")
+def test_corrupt_text_with_real_corrupt_uses_the_lexicon():
+    """k = 1 on sentiment words: the changed word must be one of the lexicon words of the review."""
+    lexicon = {"good", "great"}                                           # 'clever' and 'funny' left out on purpose
+    sentiment_positions = {i for i, w in enumerate(LONG_REVIEW.split(" ")) if w in lexicon}
+    for sentence_id in range(20):
+        _, changed = run.corrupt_text(LONG_REVIEW, SENT_COND, sentence_id, lexicon)
+        assert len(changed) == 1 and changed[0] in sentiment_positions
 
 
 # ---------- corruption_path / make_corruptions ----------
@@ -577,29 +624,30 @@ def test_corruption_path(tmp_path):
 
 @needs("make_corruptions")
 def test_make_corruptions_review(fake_corrupt):
-    df = run.make_corruptions(REVIEW_COND, TOY)
+    df = run.make_corruptions(REVIEW_COND, TOY, TOY_LEXICON)
     assert list(df.columns) == CORRUPTION_COLUMNS
     assert df["id"].tolist() == TOY["id"].tolist()                        # subset order, one row per id
     assert df["original"].tolist() == TOY["sentence"].tolist()
     assert df["corrupted"].tolist() == [fake_corrupt_text(s, None, i)[0] for s, i in zip(TOY["sentence"], TOY["id"])]
     for cell, sentence in zip(df["changed_indices"], TOY["sentence"]):
         assert isinstance(cell, str) and json.loads(cell) == list(range(len(sentence.split(" "))))
-    assert [(text, sid) for text, _, sid in fake_corrupt] == list(zip(TOY["sentence"], TOY["id"]))
+    assert [(text, sid) for text, _, sid, _ in fake_corrupt] == list(zip(TOY["sentence"], TOY["id"]))
+    assert all(lexicon is TOY_LEXICON for *_, lexicon in fake_corrupt)    # the lexicon reaches corrupt_text
 
 
 @needs("make_corruptions")
 def test_make_corruptions_instruction(fake_corrupt):
     """Assumption 3: the instruction is corrupted once per sentence, with that sentence's id."""
-    df = run.make_corruptions(INSTR_COND, TOY)
+    df = run.make_corruptions(INSTR_COND, TOY, TOY_LEXICON)
     assert (df["original"] == run.INSTRUCTION).all()
     assert df["corrupted"].is_unique                                      # one corrupted instruction per sentence
-    assert [(text, sid) for text, _, sid in fake_corrupt] == [(run.INSTRUCTION, i) for i in TOY["id"]]
+    assert [(text, sid) for text, _, sid, _ in fake_corrupt] == [(run.INSTRUCTION, i) for i in TOY["id"]]
 
 
 @needs("make_corruptions")
 def test_make_corruptions_clean_raises(fake_corrupt):
     with pytest.raises(ValueError):
-        run.make_corruptions(run.CLEAN, TOY)
+        run.make_corruptions(run.CLEAN, TOY, TOY_LEXICON)
     assert fake_corrupt == []
 
 
@@ -607,11 +655,11 @@ def test_make_corruptions_clean_raises(fake_corrupt):
 
 @needs("get_corruptions")
 def test_get_corruptions_builds_then_reuses(tmp_path, fake_corrupt):
-    first = run.get_corruptions(REVIEW_COND, TOY, tmp_path)
+    first = run.get_corruptions(REVIEW_COND, TOY, tmp_path, TOY_LEXICON)
     path = tmp_path / "corruptions" / "typo_review_r10_s0.csv"
     assert path.exists() and not list(path.parent.glob("*.tmp"))
     assert len(fake_corrupt) == len(TOY)
-    second = run.get_corruptions(REVIEW_COND, TOY, tmp_path)
+    second = run.get_corruptions(REVIEW_COND, TOY, tmp_path, TOY_LEXICON)
     assert len(fake_corrupt) == len(TOY)                                  # reused: corrupt_text not called again
     for col in ("id", "original", "corrupted", "changed_indices"):
         assert second[col].tolist() == first[col].tolist()
@@ -619,18 +667,18 @@ def test_get_corruptions_builds_then_reuses(tmp_path, fake_corrupt):
 
 @needs("get_corruptions")
 def test_get_corruptions_incomplete_file_raises(tmp_path, fake_corrupt):
-    run.get_corruptions(REVIEW_COND, TOY.iloc[:2], tmp_path)              # file for 2 sentences only
+    run.get_corruptions(REVIEW_COND, TOY.iloc[:2], tmp_path, TOY_LEXICON)   # file for 2 sentences only
     with pytest.raises(ValueError):
-        run.get_corruptions(REVIEW_COND, TOY, tmp_path)
+        run.get_corruptions(REVIEW_COND, TOY, tmp_path, TOY_LEXICON)
 
 
 @needs("get_corruptions")
 def test_get_corruptions_returns_subset_order_even_if_file_is_not(tmp_path, fake_corrupt):
     """The file on disk is in reversed order: get_corruptions must hand back rows in subset order (by id)."""
-    first = run.get_corruptions(REVIEW_COND, TOY, tmp_path)
+    first = run.get_corruptions(REVIEW_COND, TOY, tmp_path, TOY_LEXICON)
     path = tmp_path / "corruptions" / "typo_review_r10_s0.csv"
     pd.read_csv(path, keep_default_na=False).iloc[::-1].to_csv(path, index=False)
-    back = run.get_corruptions(REVIEW_COND, TOY, tmp_path)
+    back = run.get_corruptions(REVIEW_COND, TOY, tmp_path, TOY_LEXICON)
     assert back["id"].tolist() == TOY["id"].tolist()
     assert back["corrupted"].tolist() == first["corrupted"].tolist()
 
@@ -639,8 +687,8 @@ def test_get_corruptions_returns_subset_order_even_if_file_is_not(tmp_path, fake
 def test_get_corruptions_round_trip_keeps_text_exactly(tmp_path, fake_corrupt):
     """pandas reads 'NA', 'null', 'nan', 'None'... as missing unless told not to (keep_default_na=False)."""
     odd = pd.DataFrame({"id": [1, 2, 3], "gold": [0, 1, 0], "sentence": ["NA", "null", "a , b , \"c\" ."]})
-    run.get_corruptions(REVIEW_COND, odd, tmp_path)
-    back = run.get_corruptions(REVIEW_COND, odd, tmp_path)                # read from the file
+    run.get_corruptions(REVIEW_COND, odd, tmp_path, TOY_LEXICON)
+    back = run.get_corruptions(REVIEW_COND, odd, tmp_path, TOY_LEXICON)   # read from the file
     assert back["original"].tolist() == odd["sentence"].tolist()
 
 
@@ -690,6 +738,7 @@ def test_main_review_condition_shared_by_both_models(fake_env, fake_corrupt):
     for model in ("qwen1.5b", "qwen3b"):
         run.main(["--model", model, "--conditions", "typo_review_r10_s0"])
     assert len(fake_corrupt) == len(TOY)                                  # corrupted once, reused by the 2nd model
+    assert all(lexicon is TOY_LEXICON for *_, lexicon in fake_corrupt)    # main's lexicon reaches corrupt_text
     assert (out / "corruptions" / "typo_review_r10_s0.csv").exists()
     for model in ("qwen1.5b", "qwen3b"):
         df = pd.read_csv(out / f"{model}__typo_review_r10_s0.csv")

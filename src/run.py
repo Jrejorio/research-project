@@ -12,6 +12,8 @@ from pathlib import Path
 from nltk.corpus import opinion_lexicon
 from src.tagging import has_enough_words, tokenize
 import json
+from src.corrupt import corrupt  
+import random
 
 MODELS = {"qwen1.5b": "Qwen/Qwen2.5-1.5B-Instruct", "qwen3b": "Qwen/Qwen2.5-3B-Instruct"}
 
@@ -258,20 +260,20 @@ def subset_for(cond, data, lexicon):
     else:
         return h1_subset(data, cond["k"], lexicon)
 
-def corrupt_text(text: str, cond: dict, sentence_id: int) -> tuple[str, list[int]]:
+def corrupt_text(text: str, cond: dict, sentence_id: int, lexicon) -> tuple[str, list[int]]:
     """Corrupt one text for one condition; the only place run.py calls corrupt.py."""
-    from src.corrupt import corrupt      # imported here, so run.py still imports without corrupt.py
     seed = int(cond["seed"] * 1000003 + int(sentence_id))
-    return corrupt(text, cond["location"], cond["error_type"], rate=cond["rate"], k=cond["k"], seed=seed)
+    rng = random.Random(seed)
+    return corrupt(text, cond["location"], cond["error_type"], lexicon, rng=rng, rate=cond["rate"], k=cond["k"])
 
 def corruption_path(cid, out_dir):
     return Path(out_dir / "corruptions" / f"{cid}.csv")
 
-def make_corruptions(cond, subset):
+def make_corruptions(cond, subset, lexicon):
     if cond["error_type"] == "none":
         raise ValueError("can't corrupt with clean condition")
     if cond["location"] == "instruction":
-        corr = [corrupt_text(INSTRUCTION, cond, sentence_id)for text, sentence_id in zip(subset["sentence"], subset["id"])]
+        corr = [corrupt_text(INSTRUCTION, cond, sentence_id, lexicon)for text, sentence_id in zip(subset["sentence"], subset["id"])]
         return pd.DataFrame({"id": subset["id"],
                              "original": [INSTRUCTION]*len(subset),
                              "corrupted": [corr[i][0] for i in range(len(corr))],
@@ -279,12 +281,12 @@ def make_corruptions(cond, subset):
     else:
         corrupted = pd.DataFrame({"id": subset["id"],
                                     "original": subset["sentence"]})
-        corr = [corrupt_text(text, cond, sentence_id) for text, sentence_id in zip(subset["sentence"], subset["id"])]
+        corr = [corrupt_text(text, cond, sentence_id, lexicon) for text, sentence_id in zip(subset["sentence"], subset["id"])]
         corrupted["corrupted"] = [corr[i][0] for i in range(len(corr))]
         corrupted["changed_indices"] = [json.dumps(corr[i][1]) for i in range(len(corr))]
     return corrupted
 
-def get_corruptions(cond, subset, out_dir):
+def get_corruptions(cond, subset, out_dir, lexicon):
     path = corruption_path(condition_id(**cond), out_dir) 
     if path.exists():
         corruptions = pd.read_csv(path, keep_default_na=False)
@@ -292,7 +294,7 @@ def get_corruptions(cond, subset, out_dir):
         corruptions = corruptions.set_index("id").loc[subset["id"].tolist()].reset_index()
         return corruptions
     else:
-        corruptions = make_corruptions(cond, subset)
+        corruptions = make_corruptions(cond, subset, lexicon)
         write_csv_atomic(corruptions, path)
         return corruptions
 
@@ -382,7 +384,7 @@ def run_conditions(args, cids, known, data, lexicon, out_dir) -> None:
         if cond["error_type"] == "none":
             corruptions = None
         else:
-            corruptions = get_corruptions(cond, subset, out_dir)
+            corruptions = get_corruptions(cond, subset, out_dir, lexicon)
         prompts = [render_prompt(tok, build_messages(instruction, review)) for instruction, review in zip(instructions_for(cond, subset, corruptions), 
                                                                                                           reviews_for(cond, subset, corruptions))]
         logp_pos, logp_neg = score_all(model, tok, label_ids, prompts, args.batch_size)

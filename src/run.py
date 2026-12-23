@@ -12,6 +12,7 @@ from pathlib import Path
 from nltk.corpus import opinion_lexicon
 from src.tagging import has_enough_words, tokenize
 import json
+from src.corrupt import corrupt  
 
 MODELS = {"qwen1.5b": "Qwen/Qwen2.5-1.5B-Instruct", "qwen3b": "Qwen/Qwen2.5-3B-Instruct"}
 
@@ -260,7 +261,7 @@ def subset_for(cond, data, lexicon):
 
 def corrupt_text(text: str, cond: dict, sentence_id: int) -> tuple[str, list[int]]:
     """Corrupt one text for one condition; the only place run.py calls corrupt.py."""
-    from src.corrupt import corrupt      # imported here, so run.py still imports without corrupt.py
+    from src.corrupt import corrupt     
     seed = int(cond["seed"] * 1000003 + int(sentence_id))
     return corrupt(text, cond["location"], cond["error_type"], rate=cond["rate"], k=cond["k"], seed=seed)
 

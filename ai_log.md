@@ -578,3 +578,18 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Check:** _(humans)_
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — PLAN.md / CLAUDE.md updated: math extension adopted, Clovis's `corrupt.py`
+- **AI output:** At G.'s request, after the G. + C. decision to add the math extension and Clovis's message about
+  his `corrupt.py` PR. `docs/PLAN.md`: new Status (pilot run with the stand-in, to be rerun; Clovis's PR open, not
+  merged; open issue 5 = rate denominator; to-dos before / after the merge), Gate A box ticked, math extension moved
+  from stretch to planned, §5 opens with the list of decisions still to take (owners, prompt, 3B, optional arm,
+  output folder, dataset commit), one line in §2, the risks row and the definition of done. `CLAUDE.md`: Clovis's
+  signature, math extension in Fixed setup (generation allowed only there), `--pilot` no longer "not implemented",
+  two decision lines (math extension added; rate denominator not decided). No code changed: `corrupt_text` and
+  `load_lexicon` are listed as to-dos. Owners of the math parts are written as a **proposal**, not a decision.
+- **Suggested check:** Read the diff of both files (`git diff docs/PLAN.md CLAUDE.md`) and check that every
+  sentence marked as decided really was decided with Clovis, and that nothing undecided reads as fixed.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_

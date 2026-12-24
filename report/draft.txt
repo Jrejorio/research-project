@@ -1,14 +1,96 @@
   a. Question / motivation / related work :
 
-  
+  We wanted to explore how mistakes in the prompt affect an LLM's answer. 
+  The more detailed question we attempt to answer in this work:
+  Do natural spelling errors hurt LLM sentiment classification mainly through their number or through the words they hit (sentiment-bearing words vs other words 
+  in the review vs the instruction), and does model size change this?
+  Review: the text we want the LLM to classify
+  Instrction: a system prompt telling the LLM what task to focus on, and guidelines on how to do it
 
   b. Hypotheses :
 
+  H1: At the same number of corrupted words, errors on sentiment-bearing words (e.g. "excellent" → "excelent") lower accuracy much more than errors on other 
+  words of the review. The damage depends on which words are hit, not only on how many. 
+  H2: At the same error rate, errors in the review hurt more than errors in the instruction.
+  H3: Accuracy falls as the error rate rises (0, 5, 10, 20% of words).
+  H4: The larger model loses less accuracy than the smaller one.
+  Each hypothesis is rejected if the difference is not significant in a paired comparison on the same sentences (e.g. H1 is rejected if sentiment-word errors and
+  other-word errors give the same drop).
+
   c. Methods :
+
+  Setup: 
+  -Hardware: Statistics computed on personal labtops, LLM inference run on Colab T4's (15 GB VRAM) 
+  -Qwen2.5 1.5B and 3B Instruct: open source LLM's that we can run on Colab GPU. The original plan included 7B version, but we switched to 3B to avoid having to
+  go through quantization. There turned out to be significant differences in performance with 1.5B and 3B, so the change was succesfull 
+  -greedy decoding: ! stated in the plan , but we ended up doing no decoding at all because we inspect the logits directly. There is no text generation. Should 
+  cut this out and mention it in AI log.
+  -SST-2 validation set (872 sentences): standard evaluation split for SST-2, and the training set would have been far to large. Contains {idx, sentence, label}
+  -nltk opinion lexicon: for finding and tagging sentiment words 
+  """
+  Clovis
+  """
+  - Errors are injected by our own rule-based code (character typos, real-word spelling errors, agreement errors) at fixed rates, in the instruction, on 
+  sentiment words, or on other words, with 3 random seeds. Sentiment words are tagged with an existing opinion lexicon. We check the tagging by hand on 50 
+  sentences.
+  - Error-injection code: we check that the measured error rate matches the target, that the number of corrupted words is the same across locations, and that 
+  the same seed gives the same output.
+  - Meaning and labels: we read 50 corrupted sentences to check that the gold label is unchanged. Negations ("not", "never") are never corrupted.
+    Answer parsing: we check the parser on 50 raw outputs and report unparseable answers separately from wrong answers.
+    Statistics: each condition is compared with the clean prompt on the same sentences (McNemar test, bootstrap confidence intervals), not single runs.
+    Literature: every claim we use (e.g. PromptBench, Zhu et al. 2023) is checked in the original paper.
+    AI use: we log each important AI suggestion (code, design, claims) with the check we did and any correction.
+    """
+    Clovis
+    """
+
+  Pipeline (run.py):
+  - load SST2 validation set
+  - load opinion lexicon from nltk data
+  - load the models on cuda, float16 precision
+  - loop over 31 different conditions, which all run on both models 
+    - for h1 tests, pick the subset of sentences containing k words from opinion lexicon
+    - for all tests (except the clean baseline) corrupt the subset of sentences (as specified by the condition)
+    - format and tokenize the prompt (instruction + review) to meet Qwen's requirements
+    - generate positive and negative log-probs by passing the prompts through the model
+    - write result csv's by associating 1 to logp(positive) > logp(negative) and 0 otherwise, to match the original labelling
+
+  Evaluation (stats.py):
+  - load results csv's into one dataframe. Each row is still one sentence in one condition for one model. You can tell where a row came from by its model and 
+    condition_id columns
+  - compute statistics relevant for each hypothesis (accuracy, mcnemar, bootstrap confidence interval, paired bootstrap ci, difference of 
+    differences bootstrap ci)
+  - plot visualisations of the results for h1 and h3
 
   d. Verification and corrections :
 
   e. Results and discussion :
+
+  H1: At the same number of corrupted words, errors on sentiment-bearing words (e.g. "excellent" → "excelent") lower accuracy much more than errors on other 
+  words of the review. The damage depends on which words are hit, not only on how many. 
+  [TABLE: h1.csv]
+  Accuracy always drops when the corrupted words are sentiment-bearing, by 2 points on average. As excpected, the drop grows as the number of errors grows. More
+  interestingly, the drop grows as model size grows. We wil see more about that later.
+  [FIG: h1_sentiment_vs_other.png]
+  
+  H2: At the same error rate, errors in the review hurt more than errors in the instruction.
+  [TABLE: h2.csv]
+  The drop in accuracy from instruction errors to review error is always there. It goes to as much as 6 points for qwen3b, r20. The 3B model seems much less
+  robust to mistakes in the prompt than the 1.5B model, which is counterintuitive.
+
+  H3: Accuracy falls as the error rate rises (0, 5, 10, 20% of words).
+  [TABLE: h3.csv]
+  add a similar descr
+  [FIG: h3_dose_response.png]
+
+
+  H4: The larger model loses less accuracy than the smaller one.
+  [TABLE: h4.csv]
+  add a simialr description
+
+  The only hypothesis that is rejected is H4. This is interesting beause we would think that larger models are more performant and more robust to mistakes in 
+  the prompt. Maybe the data used to train 3B contains less typos, so it loses the ability to generalise as well ?
+  3B outperforms 1.5B on all published benchmarks, but visibly not on sentiment classification.
 
   f. AI-use statement :
 

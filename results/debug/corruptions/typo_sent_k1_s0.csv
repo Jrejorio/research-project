@@ -1,0 +1,10 @@
+id,original,corrupted,changed_indices
+0,it 's a charming and often affecting journey . ,it 's a xharming and often affecting journey . ,[3]
+1,unflinchingly bleak and desperate ,unflinchingly blaek and desperate ,[1]
+2,allows us to hope that nolan is poised to embark a major career as a commercial yet inventive filmmaker . ,allows us to hope that nolan is opised to embark a major career as a commercial yet inventive filmmaker . ,[7]
+3,"the acting , costumes , music , cinematography and sound are all astounding given the production 's austere locales . ","the acting , costumes , music , cinematography and sound are all astouding given the production 's austere locales . ",[12]
+4,"it 's slow -- very , very slow . ","it 's xslow -- very , very slow . ",[2]
+5,"although laced with humor and a few fanciful touches , the film is a refreshingly serious look at young women . ","although laced with humor and a few gfanciful touches , the film is a refreshingly serious look at young women . ",[7]
+6,a sometimes tedious film . ,a sometimes tedioua film . ,[2]
+8,you do n't have to know about music to appreciate the film 's easygoing blend of comedy and romance . ,you do n't have to know about music to apprecoiate the film 's easygoing blend of comedy and romance . ,[9]
+9,"in exactly 89 minutes , most of which passed as slowly as if i 'd been sitting naked on an igloo , formula 51 sank from quirky to jerky to utter turkey . ","in exactly 89 minutes , most of which passed as slowly as if i 'd been sitting naked on an igloo , formula 51 sank from quirky to jetrky to utter turkey . ",[28]

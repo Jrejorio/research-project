@@ -9,6 +9,7 @@ import io
 import argparse
 import os
 from pathlib import Path
+import nltk
 from nltk.corpus import opinion_lexicon
 from src.tagging import has_enough_words, tokenize
 import json
@@ -235,7 +236,13 @@ def build_conditions():
 def known_conditions():
     return {condition_id(**c): c for c in build_conditions()}
 
+NLTK_DATA_DIR = "data/nltk_data"          # where the README installs the lexicon (Colab uses ~/nltk_data)
+
+
 def load_lexicon():
+    """Hu & Liu opinion lexicon (positive + negative words) as one set."""
+    if NLTK_DATA_DIR not in nltk.data.path:  # add it once, even if load_lexicon is called several times
+        nltk.data.path.append(NLTK_DATA_DIR)
     positive, negative = opinion_lexicon.positive(), opinion_lexicon.negative()
     return set(positive + negative)
 

@@ -1,0 +1,11 @@
+id,model,condition_id,error_type,location,rate,k,seed,gold,logp_pos,logp_neg,pred
+0,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,1,-0.00019429226813372225,-13.250194549560547,1
+1,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,0,-10.234460830688477,-8.546940807718784e-05,0
+2,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,1,-0.0003513672563713044,-12.078475952148438,1
+3,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,1,-0.00032181330607272685,-11.203446388244629,1
+4,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,0,-11.515722274780273,-9.715084888739511e-05,0
+5,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,1,-0.0003313469351269305,-10.828455924987793,1
+6,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,0,-9.797003746032715,-0.0001289761275984347,0
+7,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,0,-7.484983444213867,-0.0006083783227950335,0
+8,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,1,-0.00012230125139467418,-11.3438720703125,1
+9,qwen1.5b,typo_review_r10_s0,typo,review,0.1,,0,0,-9.468881607055664,-0.00013124081306159496,0

@@ -1,0 +1,11 @@
+id,model,condition_id,error_type,location,rate,k,seed,gold,logp_pos,logp_neg,pred
+0,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,1,-0.0002060916303889826,-12.765830993652344,1
+1,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,0,-9.000412940979004,-0.0004124982515349984,0
+2,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,1,-0.0012821081327274442,-11.31378173828125,1
+3,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,1,-0.0006962973857298493,-10.938196182250977,1
+4,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,0,-11.047050476074219,-0.00017557987303007394,0
+5,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,1,-0.0005876483046449721,-9.922462463378906,1
+6,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,0,-9.688321113586426,-0.0008208957733586431,0
+7,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,0,-7.219791889190674,-0.0010418231831863523,0
+8,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,1,-0.0003066784702241421,-11.062807083129883,1
+9,qwen1.5b,typo_instr_r10_s0,typo,instruction,0.1,,0,0,-10.718945503234863,-0.0001954841281985864,0

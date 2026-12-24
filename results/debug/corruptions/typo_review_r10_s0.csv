@@ -1,0 +1,11 @@
+id,original,corrupted,changed_indices
+0,it 's a charming and often affecting journey . ,it 's a charming and often sffecting journey . ,[6]
+1,unflinchingly bleak and desperate ,unflinchingly bleak and desperate ,[]
+2,allows us to hope that nolan is poised to embark a major career as a commercial yet inventive filmmaker . ,alolws us to hoe that nolan is poised to embark a major career as a commercial yet inventive filmmaker . ,"[0, 3]"
+3,"the acting , costumes , music , cinematography and sound are all astounding given the production 's austere locales . ","the acting , costumes , muic , cinematography and sound are all astoundint given the production 's austere locales . ","[5, 12]"
+4,"it 's slow -- very , very slow . ","it 's slow -- bvery , very slow . ",[4]
+5,"although laced with humor and a few fanciful touches , the film is a refreshingly serious look at young women . ","although laced with humor ancd a few fanciful touches , the flim is a refreshingly serious look at young women . ","[4, 11]"
+6,a sometimes tedious film . ,a sometimes tedious film . ,[]
+7,or doing last year 's taxes with your ex-wife . ,or doing last yea 's taxes with your ex-wife . ,[3]
+8,you do n't have to know about music to appreciate the film 's easygoing blend of comedy and romance . ,you do n't have to know ahout music to appeciate the film 's easygoing blend of comedy and romance . ,"[6, 9]"
+9,"in exactly 89 minutes , most of which passed as slowly as if i 'd been sitting naked on an igloo , formula 51 sank from quirky to jerky to utter turkey . ","in exactly 89 minutes , most of which pssed as slowly as if i 'd been sitting naked on an igloo , formula 51 snak from quirky to jerkt to utter turkey . ","[8, 24, 28]"

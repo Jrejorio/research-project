@@ -1,0 +1,15 @@
+  a. Question / motivation / related work :
+
+  
+
+  b. Hypotheses :
+
+  c. Methods :
+
+  d. Verification and corrections :
+
+  e. Results and discussion :
+
+  f. AI-use statement :
+
+  g. Contributions

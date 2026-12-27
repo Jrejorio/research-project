@@ -620,3 +620,39 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Check:** _(humans)_
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-23 — Pilot rerun recorded; math extension back to stretch (PLAN.md / CLAUDE.md)
+- **AI output:** At G.'s request, after the Gate A pilot rerun with Clovis's `corrupt.py` (numbers reported by G.
+  from Colab) and the G. + C. decision to move the math extension back to stretch. `docs/PLAN.md`: Status rewritten
+  (both pilot runs with their numbers as G. reported them, stand-in files kept in `results/pilot_standin/` on Drive;
+  open issue 5 notes that the rate denominator probably changes the effect size, which is **not verified**; the AI
+  count of reviews left unchanged by rounding with Clovis's `corrupt.py`: 4 / 26 / 167 of 872 at 20 / 10 / 5 %);
+  pilot and Gate A boxes ticked; math extension back to stretch in §2, Day 2, §5, risks and definition of done.
+  Also moved "fixed instruction" and "clean baseline" back under "Done (Grégory)" (wrongly put under Clovis in the
+  previous update). `CLAUDE.md`: math extension = stretch only, decision line updated, `corrupt.py` already in `greg`.
+  Hand computation offered to G. (not written in any file): exact McNemar on 10 vs 2 discordant pairs, two-sided
+  p = 2·(1 + 12 + 66)/4096 ≈ 0.039.
+- **Suggested check:** Compare the numbers in PLAN Status with the two pilot CSVs on Drive (`pilot/` and
+  `pilot_standin/`): accuracies, 10 / 2 discordant pairs, 1 unchanged review. Recompute the McNemar p-value with
+  `stats.py` on the pilot files. Recount the unchanged reviews (4 / 26 / 167) with Clovis's `count_to_corrupt`.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
+
+### 2026-12-24 — Rate definition and grammar cut written into CLAUDE.md / PLAN.md; NLTK path in `load_lexicon`
+- **AI output:** After the G. + C. decisions of 2026-12-24. `CLAUDE.md`: data contract gets the rate definition
+  (share of the words of the corrupted text that contain a letter; floor(n × rate + 0.5); only eligible words are
+  changed, so short reviews can get 0 words; `corrupt()` raises if too few eligible words), the ±1-word invariant
+  names the same denominator, error types = typos only (`grammar` marked as cut), two decision lines.
+  `docs/PLAN.md`: Status (decisions, open issue 5 closed), a new deviation row (grammar cut, reason: time), grammar
+  struck out in the design, Day 1 and Day 2 tasks, risk row. `src/run.py`: `load_lexicon` adds `data/nltk_data`
+  to `nltk.data.path` once (module constant `NLTK_DATA_DIR`) and gets a docstring; new test
+  `test_load_lexicon_adds_data_folder_once` (fake lexicon, path appended once, existing paths kept). Only the 2
+  lexicon tests were run by the AI (both pass); G. runs the full `pytest -q`. Not changed: `ERROR_TYPES` and the
+  grammar check in `condition_id` still accept `grammar` (harmless, no grammar condition in the grid).
+- **Suggested check:** Read the rate definition in CLAUDE.md next to `count_to_corrupt` in `src/corrupt.py`: same
+  denominator, same rounding? Locally, delete `~/nltk_data/corpora/opinion_lexicon*` temporarily (or rename) and
+  check that `load_lexicon()` still finds the copy in `data/nltk_data`.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_

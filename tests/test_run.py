@@ -425,6 +425,18 @@ def test_load_lexicon_real():
     assert "film" not in lex and "not" not in lex
 
 
+@needs("NLTK_DATA_DIR")
+def test_load_lexicon_adds_data_folder_once(monkeypatch):
+    """The README installs the lexicon in data/nltk_data: NLTK must search there, and only one entry is added."""
+    import nltk
+    monkeypatch.setattr(nltk.data, "path", ["/somewhere/else"])          # restored after the test
+    fake = types.SimpleNamespace(positive=lambda: ["good", "fun"], negative=lambda: ["bad", "good"])
+    monkeypatch.setattr(run, "opinion_lexicon", fake)
+    assert run.load_lexicon() == {"good", "fun", "bad"}
+    run.load_lexicon()
+    assert nltk.data.path == ["/somewhere/else", "data/nltk_data"]       # appended once, existing paths kept
+
+
 @needs("h1_subset")
 @pytest.mark.parametrize("k", [1, 2])
 def test_h1_subset_toy(k):

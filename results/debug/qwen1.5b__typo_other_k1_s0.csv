@@ -1,0 +1,10 @@
+id,model,condition_id,error_type,location,rate,k,seed,gold,logp_pos,logp_neg,pred
+0,qwen1.5b,typo_other_k1_s0,typo,other,,1,0,1,-0.00011967896716669202,-13.25011920928955,1
+1,qwen1.5b,typo_other_k1_s0,typo,other,,1,0,0,-10.71884822845459,-9.83428253675811e-05,0
+2,qwen1.5b,typo_other_k1_s0,typo,other,,1,0,1,-0.0002978596603497863,-12.109672546386719,1
+3,qwen1.5b,typo_other_k1_s0,typo,other,,1,0,1,-0.0002926159941125661,-11.187792778015137,1
+4,qwen1.5b,typo_other_k1_s0,typo,other,,1,0,0,-11.484471321105957,-9.63164638960734e-05,0
+5,qwen1.5b,typo_other_k1_s0,typo,other,,1,0,1,-0.0002616301644593477,-9.219011306762695,1
+6,qwen1.5b,typo_other_k1_s0,typo,other,,1,0,0,-9.734522819519043,-0.00014780859055463225,0
+8,qwen1.5b,typo_other_k1_s0,typo,other,,1,0,1,-0.00010823617776622996,-11.796982765197754,1
+9,qwen1.5b,typo_other_k1_s0,typo,other,,1,0,0,-10.765673637390137,-4.8636207793606445e-05,0

@@ -1,0 +1,277 @@
+% arXiv-style version of the report. Same data as main.tex; Greg's main.tex is untouched.
+% Before compiling, from the repo root:  python -m report.make_arxiv
+\documentclass[10pt,a4paper]{article}
+
+% ---------------------------------------------------------------- layout (single column, NeurIPS-like)
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[textwidth=5.5in,textheight=9in,headheight=12pt,headsep=0.2in,footskip=0.35in]{geometry}
+\usepackage{times}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[small,compact]{titlesec}
+\usepackage[font=small,skip=4pt]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.8em}{}
+\titlespacing*{\section}{0pt}{7pt plus 1pt minus 1pt}{2pt}
+\setlength{\textfloatsep}{7pt plus 1pt minus 2pt}
+\setlength{\floatsep}{6pt plus 1pt minus 2pt}
+\setlength{\intextsep}{6pt plus 1pt minus 2pt}
+\setlength{\bibsep}{2pt}
+\setlength{\emergencystretch}{3em}
+\newcommand{\para}[1]{\textbf{#1}\hspace{0.6em}}
+
+% ---------------------------------------------------------------- numbers (never typed by hand)
+\input{numbers}
+\input{numbers_checks}
+\input{tables}
+\DeclareRobustCommand{\R}[1]{\ifcsname R@#1\endcsname\csname R@#1\endcsname\else
+  \textcolor{red}{\textbf{??}}\PackageWarning{report}{missing number #1}\fi}
+\newcommand{\pt}{\,pt}
+\newcommand{\tok}[1]{\texttt{#1}}
+
+% ---------------------------------------------------------------- red notes: things to confirm
+% Write \draftfalse to hide them all and see the final length.
+\newif\ifdraft
+\drafttrue
+\newcommand{\CHECK}[1]{\ifdraft\textcolor{red}{[#1]}\fi}
+
+\begin{document}
+
+% ---------------------------------------------------------------- title block
+\begin{center}
+  \rule{\textwidth}{3pt}\\[9pt]
+  {\LARGE\bfseries Which Words Do Typos Hit?\\[3pt]
+   Spelling Errors and LLM Sentiment Classification\par}
+  \vspace{6pt}
+  \rule{\textwidth}{0.8pt}\\[9pt]
+  \textbf{Grégory Mahé}\hspace{4em}\textbf{Clovis Johnson}\\[2pt]
+  {\small NLP \& LLMs (MDC\_53607\_EP), Institut Polytechnique de Paris}
+\end{center}
+
+\begin{center}\textbf{\large Abstract}\end{center}
+\vspace{-5pt}
+\begin{list}{}{\leftmargin=0.5in\rightmargin=0.5in\topsep=0pt}\item[]
+Do spelling errors hurt LLM sentiment classification through their \emph{number}, or through \emph{which words they
+hit}? We inject typos into SST-2 reviews and into the instruction given to Qwen2.5-1.5B and 3B-Instruct, and compare
+every condition with the clean prompt on the same sentences. Both matter. Accuracy falls as typos in the review become
+more frequent, by up to \R{h3.large.review.20.drop} points, while typos in the instruction barely matter. With the same
+number of typos, hitting sentiment words costs \R{h1.small.k1.diff} to \R{h1.large.k2.diff} points more than hitting
+other words. Against our expectation, the larger model is not more robust: with many typos it loses more accuracy,
+almost always by calling positive reviews negative. Hand checks show that our sentiment lexicon is noisy, so the effect
+of word choice is probably underestimated.
+\end{list}
+
+% ================================================================
+\section{Introduction}
+
+People make typos when they write to an LLM, both in the text to process and in the instruction. We study a case where
+the damage is easy to measure: deciding if a movie review is positive or negative. Our question is: \emph{do natural
+spelling errors hurt LLM sentiment classification mainly through their number or through the words they hit
+(sentiment words, other words of the review, or the instruction), and does model size change this?}
+
+Synthetic and natural noise both break neural machine translation~\cite{belinkov2018synthetic}. On BERT, typos in
+informative words do more damage than typos in other words~\cite{sun2020advbert}, which is the closest result to ours.
+For LLMs, PromptRobust attacks the prompt at character, word, sentence and semantic level and finds that models are not
+robust~\cite{zhu2023promptrobust}, and noisy instructions, typos included, lower
+performance~\cite{wang2024noisy}. We ask whether the BERT result holds for instruction-tuned LLMs: we fix the number of
+typos and change only \emph{where} they fall. \CHECK{Both: read these four papers. Only the abstracts were checked, by
+an AI}
+
+\para{Hypotheses.} We fixed them before running any condition.
+\textbf{H1 (main):} with the same number of typos, hitting sentiment words lowers accuracy more than hitting other words.
+\textbf{H2:} at the same rate, typos in the review hurt more than typos in the instruction.
+\textbf{H3:} accuracy falls as the typo rate rises.
+\textbf{H4:} the larger model loses less accuracy.
+A hypothesis is rejected if the paired difference is not significant (for H3, the drop at 20\,\%).
+
+% ================================================================
+\section{Method}\label{sec:method}
+
+\para{Data and models.} We use the \R{n.sst} sentences of the SST-2 validation set~\cite{socher2013recursive}
+(\R{base.goldpos}\,\% positive), unchanged. The models are Qwen2.5-1.5B-Instruct and
+Qwen2.5-3B-Instruct~\cite{qwen2024qwen25}, in fp16 on a Colab T4 GPU.
+
+\para{Prediction.} The system message is a fixed instruction of \R{corr.instr.len} words, which ends with: ``\emph{For
+each review we give you, decide if it's positive or negative. Your answer should be one word, either positive or
+negative.}'' The user message is the review. We generate no text: one forward pass gives the
+log-probability of each label, and the larger one is the prediction. So no answer has to be parsed. The two labels
+together hold at least \R{labelmass.min} of the probability on every clean sentence.
+
+\para{Typos.} Each chosen word gets one typo, drawn uniformly: swap two adjacent letters, delete a letter, insert a
+QWERTY neighbour, or replace a letter by one. Only words of 3 letters or more can be chosen. Negations (\tok{not},
+\tok{never}\,\ldots) and the two label words are never changed, because this could change the correct answer. A word is a
+\emph{sentiment} word if it is in the Hu \& Liu lexicon~\cite{hu2004mining}, and an \emph{other} word if not.
+
+\para{Conditions.} Each model runs 31 conditions: clean, then 10 settings with 3 random seeds each. For H2 and H3, we
+corrupt 5, 10 or 20\,\% of the words, in the review or in the instruction. In a review this is \R{corr.review.5.meanwords},
+\R{corr.review.10.meanwords} and \R{corr.review.20.meanwords} words on average; at 5\,\%, rounding leaves
+\R{corr.review.5.zero} short reviews unchanged. For H1, we corrupt exactly $k=1$ or $k=2$ words, either sentiment words
+or other words, on the same reviews: those with at least $k$ words of each type (\R{n.h1.k1} for $k=1$, \R{n.h1.k2} for
+$k=2$). Both models read the same corrupted texts.
+
+\para{Statistics.} We compare conditions on the same sentences. We average the correctness of each sentence over the 3
+seeds and give 95\,\% intervals from a paired bootstrap over sentences (10\,000 resamples). A difference is
+\emph{significant} if its interval excludes 0. As a stricter test, we run an exact McNemar test~\cite{mcnemar1947note}
+for each seed, with Holm's correction~\cite{holm1979simple} within each hypothesis. \CHECK{Both: these choices were
+proposed by the AI. Confirm that you agree with them}
+
+\para{Changes from our proposal.} We use the 3B model instead of 7B, which needs quantization to fit on our GPU, and
+label scoring instead of text generation. We cut grammar and real-word errors for lack of time.
+
+% ================================================================
+\section{Results}\label{sec:results}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{arxiv_results.pdf}
+\caption{(a, b) Accuracy lost compared with the clean prompt, for typos in the review or in the instruction. (c) Extra
+accuracy lost when the $k$ typos hit sentiment words instead of other words. Bars are 95\,\% bootstrap intervals.}
+\label{fig:results}
+\end{figure}
+
+\begin{table}[t]
+\centering\footnotesize\setlength{\tabcolsep}{5pt}
+\TableRate
+\caption{H2 and H3: accuracy lost compared with clean, in points, and difference between the two locations, with 95\,\%
+intervals. McN.: seeds (out of 3) where the difference stays significant with McNemar and Holm, for clean against
+review\,/\,instruction against review.}
+\label{tab:rate}
+\end{table}
+
+\begin{table}[t]
+\centering\footnotesize\setlength{\tabcolsep}{5pt}
+\TableHone
+\caption{H1: accuracy lost compared with clean, in points, on the $n$ reviews that have at least $k$ words of each type.
+McN.: same as in Table~\ref{tab:rate}, for sentiment against other words.}
+\label{tab:h1}
+\end{table}
+
+\para{Clean prompts.} The 1.5B model reaches \R{base.small.acc}\,\% \R{base.small.ci} and the 3B model
+\R{base.large.acc}\,\% \R{base.large.ci}. The 3B model already leans towards \tok{negative}: it answers \tok{positive}
+for \R{base.large.predpos}\,\% of the reviews, when \R{base.goldpos}\,\% are positive.
+
+\para{H3 and H2: typos hurt in the review, not in the instruction.} Accuracy falls steadily with the rate of typos in
+the review (Fig.~\ref{fig:results}a,\,b, Table~\ref{tab:rate}). At 20\,\%, the 1.5B model loses \R{h3.small.review.20.drop} points
+\R{h3.small.review.20.dropci} and the 3B model \R{h3.large.review.20.drop} \R{h3.large.review.20.dropci}. Even 5\,\%,
+about one word, costs about one point. In the instruction, only the 1.5B model at 20\,\% loses a significant amount
+(\R{h3.small.instruction.20.drop} point), and no McNemar test confirms it. So H3 holds for the review only. H2 holds at
+every rate and for both models: the gap between review and instruction goes from \R{h2.small.5.diff} points
+\R{h2.small.5.ci} to \R{h2.large.20.diff} \R{h2.large.20.ci}. This is not because the instruction gets fewer typos: at
+20\,\% it gets \R{corr.instr.20.words}, more than twice the average review.
+
+\para{H1: which words are hit matters.} With the same number of typos in the same reviews, hitting sentiment words
+always costs more (Table~\ref{tab:h1}, Fig.~\ref{fig:results}c). One typo on a sentiment word costs
+\R{h1.sentiment.k1.dropsmall} points (1.5B) and \R{h1.sentiment.k1.droplarge} points (3B), against
+\R{h1.other.k1.dropsmall} and \R{h1.other.k1.droplarge} for another word. For example, in ``\emph{a solid examination of
+the male midlife crisis}'', \emph{solid}\,$\to$\,\emph{solod} is enough to make both models answer \tok{negative}. All
+four intervals exclude 0, so H1 is supported. The evidence is stronger for 3B: only \R{mc.H1.nsig} of the
+\R{mc.H1.ntests} McNemar tests stay significant after correction, all for this model.
+
+\para{H4: the larger model is not more robust.} H4 is rejected. The 3B model never loses significantly less than the
+1.5B model, and it loses significantly \emph{more} in two of the ten settings: 20\,\% typos in the review
+(\R{h4.review.20.droplarge} against \R{h4.review.20.dropsmall} points) and two typos on sentiment words
+(\R{h4.sentiment.k2.droplarge} against \R{h4.sentiment.k2.dropsmall}). Its new errors go in one direction. With 20\,\%
+typos in the review, over the 3 seeds, it turns \R{flip.large.review.20.toneg} correct positive answers into
+\tok{negative}, and only \R{flip.large.review.20.topos} correct negative answers into \tok{positive}
+(\R{flip.small.review.20.toneg} and \R{flip.small.review.20.topos} for 1.5B). Typos seem to push the 3B model further
+towards the answer it already prefers.
+
+\para{Failure cases.} Some errors have an obvious cause: in ``\emph{a movie with a real anarchic flair}'', the 3B model
+fails when \emph{flair} becomes \emph{falir}. Others do not. It also fails on ``\emph{one of creepiest, scariest movies
+to come along in a long, long time}'' when the typos only hit \emph{movies}, \emph{along}, \emph{long} and \emph{time}.
+In the \R{chk.flips.total} errors that we read (Section~\ref{sec:verif}), \R{chk.flips.nohit} have no typo on an opinion
+word. So word choice explains only a part of the damage.
+
+% ================================================================
+\section{Verification of AI outputs}\label{sec:verif}
+
+An AI assistant wrote most of our tests and part of our code, so we treated its output as proposals. These are the
+checks that taught us the most.
+
+\para{A decision based on an AI default.} Before our own typo code was ready, the AI wrote a temporary version to run a
+pilot (1.5B, \R{pilot.real.n} reviews, 20\,\% typos). The drop was \R{pilot.standin.drop} points, below the 2 points we
+had fixed as a minimum, so we decided to add a second task. With our own code, the drop was \R{pilot.real.drop} points
+and we cancelled that decision. The AI version took the rate as a share of the \emph{eligible} words, while we use all
+words that contain a letter, so it made fewer typos (\R{chk.pilot.temporary.words} per review against
+\R{chk.pilot.own.words}). No other result uses it. A small default in the code had changed a decision on the design.
+
+\para{Passing tests that hid a bug.} Our main script called the typo function with an argument that did not exist. All
+tests passed, because the AI had written them with a fake version of this function. Running the two real files together
+crashed at once. The tests now check that both versions take the same arguments, and call the real one. To
+test the tests, the AI also put 34 bugs, one at a time, in copies of our two typo files: at least one test failed each
+time. Finally, a script regenerated all 23\,400 corrupted texts with the final code: they are identical to the saved
+files, and every H1 typo is on the right type of word.
+
+\para{A wrong AI explanation.} Scores changed slightly when sentences were scored in batches. The AI first named
+position IDs as a likely cause. A test on the GPU, with and without them, showed that the gap comes from fp16 rounding:
+it is exactly one rounding step, and it disappears in float32 (tested on 1.5B). No prediction changed. We kept the code
+and corrected the test. Tests with results computed by hand also found
+errors in our statistics code, and one in the AI's: it turned averages such as $1/3$ into 0.
+
+\para{Hand checks.} One of us filled three sheets of randomly drawn reviews. The AI then suggested corrections, which
+we reviewed and accepted, so we give both results when they differ.
+\textbf{(1) Lexicon} (50 reviews): of the \R{chk.tag.total} words tagged as sentiment, \R{chk.tag.final}
+(\R{chk.tag.final.pct}\,\%) really express an opinion about the film (\R{chk.tag.first.pct}\,\% before corrections).
+Typical errors are \emph{pretty} in ``pretty good'' and \emph{like} used to compare.
+\textbf{(2) Labels} (50 corrupted reviews): reading only the corrupted text, we found the correct label
+\R{chk.label.label.final} times out of 50, so the typos do not seem to change the right answer. The typos look natural
+in \R{chk.label.typos.final} reviews (\R{chk.label.typos.first} before) and the meaning is intact in
+\R{chk.label.meaning.final} (\R{chk.label.meaning.first} before); in the others, a typo creates a real word, such as
+\emph{cast}\,$\to$\,\emph{cats}.
+\textbf{(3) New errors} (30 reviews that a model gets wrong only with typos): an opinion word was hit in
+\R{chk.flips.hit}. This proves little alone, because lexicon words are also hit in \R{chk.share.large.nonflip}\,\% of the
+reviews that 3B still gets right (\R{chk.share.large.flip}\,\% of those it gets wrong). So we compared each review with
+itself, between seeds that hit a lexicon word and seeds that do not. Errors rise from \R{chk.same.large.nothit}\,\% to
+\R{chk.same.large.hit}\,\% for 3B (\R{chk.same.large.diff} points \R{chk.same.large.ci}) and from
+\R{chk.same.small.nothit}\,\% to \R{chk.same.small.hit}\,\% for 1.5B (\R{chk.same.small.diff} \R{chk.same.small.ci}).
+This agrees with H1, clearly only for 3B. We added this analysis after seeing the results, so it is exploratory.
+
+% ================================================================
+\section{Discussion and limitations}
+
+The answer to our question is ``both'': more typos hurt more, but the number alone does not tell the damage, because
+typos on sentiment words cost more.
+The instruction resists typos, perhaps because it is redundant and we protect the label words in it. A larger model is
+not automatically safer.
+
+\para{Limitations.} The lexicon ignores context: about 4 in 10 of its sentiment words are neutral in their sentence,
+and it misses others, such as \emph{harrowing}. This mixes the two H1 groups, so the real effect is probably larger than
+the one we measure. Sentiment words are also longer than other words (\R{chk.len.sent} against \R{chk.len.other} letters)
+and we did not control for this. We tested two models of one family, one instruction and synthetic typos, so we cannot
+say that size itself explains the H4 result. Intervals cover the choice of sentences, not of seeds. The hand checks are
+small, and rely on one non-native reader whose answers were revised with an AI.
+
+% ================================================================
+\section*{AI-use statement}
+
+We used Claude Code (Anthropic) from 21 to 28 December 2026, with the models \tok{claude-opus-5-5} (Grégory) and
+\tok{claude-opus-5-6} (Clovis). \CHECK{Grégory: confirm your model, dates and tasks}
+\textbf{Tasks:} explaining concepts, reviewing our code, writing most unit tests, parts of \tok{run.py} and
+\tok{stats.py}, the Colab notebook and the hand-check scripts, suggesting corrections to our hand checks, and writing
+this report from our notes and result files.
+\textbf{Kept:} label scoring, the definition of the rate, the keyboard map, the statistical procedure.
+\textbf{Corrected or rejected:} the temporary typo code and its pilot, the position-ID explanation, the averages turned
+into 0.
+\textbf{Checks:} those of Section~\ref{sec:verif}; a script copies the experimental results into this report, so none
+is typed by hand.
+\textbf{Remaining uncertainty:} we logged AI outputs in \tok{ai\_log.md} with a suggested check, but not every entry got
+a separate human check. We take responsibility for the submitted work.
+
+\para{Contributions.} \textbf{Grégory Mahé:} scoring, experiment runner, statistics, GPU runs, first draft of the
+report. \textbf{Clovis Johnson:} word tagging, typo injection, hand checks, this version of the report.
+\textbf{Both:} question, hypotheses, design. \CHECK{Both: confirm}
+
+{\small
+\bibliographystyle{unsrtnat}
+\bibliography{refs_arxiv}}
+
+\end{document}

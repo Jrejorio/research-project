@@ -1,0 +1,31 @@
+id,model,lexicon_sentiment_words_hit,n_hit
+683,qwen1.5b,,0
+605,qwen1.5b,,0
+135,qwen1.5b,,0
+553,qwen1.5b,pure; warmly; safe,3
+735,qwen1.5b,rewarding,1
+626,qwen1.5b,,0
+260,qwen1.5b,,0
+500,qwen1.5b,,0
+634,qwen1.5b,,0
+248,qwen1.5b,,0
+332,qwen1.5b,,0
+728,qwen1.5b,energetic,1
+96,qwen1.5b,,0
+544,qwen1.5b,,0
+262,qwen1.5b,like,1
+725,qwen3b,winning,1
+71,qwen3b,exquisitely; appealing,2
+381,qwen3b,tension,1
+847,qwen3b,unlikely; hero,2
+505,qwen3b,,0
+200,qwen3b,,0
+276,qwen3b,steadfast,1
+73,qwen3b,,0
+741,qwen3b,,0
+78,qwen3b,outstanding; good,2
+868,qwen3b,flair,1
+723,qwen3b,excel,1
+345,qwen3b,,0
+518,qwen3b,,0
+641,qwen3b,richness,1

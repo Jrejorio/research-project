@@ -30,19 +30,28 @@
   """
   Clovis
   """
-  - Errors are injected by our own rule-based code (character typos, real-word spelling errors, agreement errors) at fixed rates, in the instruction, on 
-  sentiment words, or on other words, with 3 random seeds. Sentiment words are tagged with an existing opinion lexicon. We check the tagging by hand on 50 
-  sentences.
-  - Error-injection code: we check that the measured error rate matches the target, that the number of corrupted words is the same across locations, and that 
-  the same seed gives the same output.
-  - Meaning and labels: we read 50 corrupted sentences to check that the gold label is unchanged. Negations ("not", "never") are never corrupted.
-    Answer parsing: we check the parser on 50 raw outputs and report unparseable answers separately from wrong answers.
-    Statistics: each condition is compared with the clean prompt on the same sentences (McNemar test, bootstrap confidence intervals), not single runs.
-    Literature: every claim we use (e.g. PromptBench, Zhu et al. 2023) is checked in the original paper.
-    AI use: we log each important AI suggestion (code, design, claims) with the check we did and any correction.
-    """
-    Clovis
-    """
+
+Word tagging (tagging.py):
+- We split on single spaces, so joining the words gives back the exact text.
+- A word is eligible for a typo if it has at least 3 letters and is not protected.
+  Protected: not, n't, no, never, nothing, nor, without, positive, negative.
+  Changing a negation could change the gold label, not just the spelling.
+- An eligible word is a "sentiment" word if it is in the Hu & Liu lexicon
+  (lowercase, without surrounding punctuation). Otherwise it is an "other" word.
+- For H1 we keep reviews with at least k words of each type: 756 reviews for k=1,
+  528 for k=2. Both arms use the same reviews.
+
+Error injection (corrupt.py):
+- One typo per chosen word, drawn uniformly from: swap two adjacent letters, delete
+  a letter, insert a QWERTY neighbour, replace a letter by a QWERTY neighbour.
+- We redraw if the word is unchanged or becomes a protected word (hot -> not).
+- Two modes: a rate (5/10/20%) or an exact count k (1 or 2).
+- The rate is a share of the words containing a letter, rounded half up. At 5%, 167 of
+  the 872 reviews therefore get no typo (26 at 10%, 4 at 20%).
+- Each (seed, sentence) pair has its own random generator, so results are reproducible.
+- The code raises an error if there are not enough eligible words.
+- Example: "a solid examination of the male midlife crisis ." (positive).
+  With solid -> solod, both models switch to negative.
 
   Pipeline (run.py):
   - load SST2 validation set
@@ -63,6 +72,37 @@
   - plot visualisations of the results for h1 and h3
 
   d. Verification and corrections :
+
+  - Tests: 9 for tagging.py, 39 cases for corrupt.py, mostly written by the AI. To test
+  the tests, the AI planted 12 and 22 bugs in copies of the files: all were caught.
+- Bugs found in my code by testing: counting characters instead of letters, a crash on
+  uppercase and accented letters, typos applied to punctuation. Fixed and retested.
+- Passing tests that hid a real bug: run.py called corrupt() with a "seed" argument that
+  my function does not have. The tests passed because they used a fake corrupt().
+  Running the two real files together raised a TypeError. We fixed run.py, and the tests
+  now compare both signatures and call the real function.
+- Final data: an AI-written script regenerated all 23,400 corrupted texts (30 conditions)
+  with corrupt.py. All were identical to the saved files. No protected word was changed,
+  every k was exact, and every H1 typo hit the right type of word.
+  - Hand checks (Clovis): one of us filled three sheets of randomly drawn reviews. An AI then
+  reviewed the answers and suggested corrections, which we accepted. We report both versions.
+  1. Lexicon tagging (50 reviews, 92 tagged words): is the word an opinion about the film in
+     this sentence? 73/92 correct at first (79%), 56/92 after revision (61%). Typical errors:
+     "pretty good", "axis of evil", "like" used to compare.
+  2. Gold labels (50 corrupted reviews, 5 conditions), labelled from the corrupted text
+     without the answer: 50/50 match the gold label, so we found no typo that changes the
+     sentiment (up to about 6% is still possible with 50 reviews). The meaning is kept in
+     44/50 (48 at first): the 6 others contain a new real word (cast -> cats). The typos
+     look natural in 47/50 (50 at first).
+  3. Flips (30 reviews, 15 per model, right when clean but wrong with 20% typos): an
+     opinion word was hit in 19/30. The lexicon finds only 13, and misses 8 that we saw.
+- What check 3 taught us: 19/30 alone proves nothing, because lexicon words are also hit in
+  43% of the reviews that do not flip (49.5% of those that flip, for both models). So we
+  compared each review with itself, between seeds where a lexicon word is hit and seeds where
+  none is. The flip rate goes from 6.3% to 11.0% for 3B (+4.6 points, 95% CI [2.3, 7.1]) and
+  from 4.0% to 6.0% for 1.5B (+2.1 points [-0.1, 4.3]). This supports H1, clearly only for
+  3B. We added this analysis after seeing the results, so it is exploratory.
+
 
   e. Results and discussion :
 
@@ -92,6 +132,27 @@
   the prompt. Maybe the data used to train 3B contains less typos, so it loses the ability to generalise as well ?
   3B outperforms 1.5B on all published benchmarks, but visibly not on sentiment classification.
 
+  Limitations (Clovis):
+- The lexicon ignores context: about 4 in 10 "sentiment" words are neutral in their sentence,
+  and some opinion words are missed (harrowing, crowd-pleasing). Both mix the two H1 groups,
+  which probably makes the measured H1 effect smaller than the real one.
+- In H1, sentiment words are longer than other words (6.8 vs 5.5 letters on average). We did
+  not control for length.
+- Typos are synthetic and sometimes create a real word.
+- Hand checks: small samples, one non-native annotator, answers revised with an AI. In
+  check 3 the annotator knew that the model had failed.
+
   f. AI-use statement :
 
+  """
+  Clovis
+  """
+- Claude Code, model claude-opus-5-6, 22-27 December 2026.
+- I wrote tagging.py and corrupt.py. The AI explained concepts, proposed the function
+  breakdown, reviewed my code and wrote most of the tests.
+- AI proposals I kept: the rate definition, the keyboard map, the redraw rule.
+- The AI also drew the hand-check sheets, and reviewed my answers.
+
   g. Contributions
+
+  Clovis : tagging.py, corrupt.py, README, code style setup, report, slides and hand checks.

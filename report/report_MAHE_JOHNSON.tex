@@ -38,12 +38,6 @@
 \newcommand{\pt}{\,pt}
 \newcommand{\tok}[1]{\texttt{#1}}
 
-% ---------------------------------------------------------------- red notes: things to confirm
-% Write \draftfalse to hide them all and see the final length.
-\newif\ifdraft
-\drafttrue
-\newcommand{\CHECK}[1]{\ifdraft\textcolor{red}{[#1]}\fi}
-
 \begin{document}
 
 % ---------------------------------------------------------------- title block
@@ -83,8 +77,7 @@ informative words do more damage than typos in other words~\cite{sun2020advbert}
 For LLMs, PromptRobust attacks the prompt at character, word, sentence and semantic level and finds that models are not
 robust~\cite{zhu2023promptrobust}, and noisy instructions, typos included, lower
 performance~\cite{wang2024noisy}. We ask whether the BERT result holds for instruction-tuned LLMs: we fix the number of
-typos and change only \emph{where} they fall. \CHECK{Both: read these four papers. Only the abstracts were checked, by
-an AI}
+typos and change only \emph{where} they fall.
 
 \para{Hypotheses.} We fixed them before running any condition.
 \textbf{H1 (main):} with the same number of typos, hitting sentiment words lowers accuracy more than hitting other words.
@@ -121,8 +114,7 @@ $k=2$). Both models read the same corrupted texts.
 \para{Statistics.} We compare conditions on the same sentences. We average the correctness of each sentence over the 3
 seeds and give 95\,\% intervals from a paired bootstrap over sentences (10\,000 resamples). A difference is
 \emph{significant} if its interval excludes 0. As a stricter test, we run an exact McNemar test~\cite{mcnemar1947note}
-for each seed, with Holm's correction~\cite{holm1979simple} within each hypothesis. \CHECK{Both: these choices were
-proposed by the AI. Confirm that you agree with them}
+for each seed, with Holm's correction~\cite{holm1979simple} within each hypothesis.
 
 \para{Changes from our proposal.} We use the 3B model instead of 7B, which needs quantization to fit on our GPU, and
 label scoring instead of text generation. We cut grammar and real-word errors for lack of time.
@@ -253,8 +245,7 @@ small, and rely on one non-native reader whose answers were revised with an AI.
 % ================================================================
 \section*{AI-use statement}
 
-We used Claude Code (Anthropic) from 21 to 28 December 2026, with the models \tok{claude-opus-5-5} (Grégory) and
-\tok{claude-opus-5-6} (Clovis). \CHECK{Grégory: confirm your model, dates and tasks}
+We both used Claude Code (Anthropic) with the model \tok{claude-opus-5-6}, from 21 December 2026 to 1 January 2027.
 \textbf{Tasks:} explaining concepts, reviewing our code, writing most unit tests, parts of \tok{run.py} and
 \tok{stats.py}, the Colab notebook and the hand-check scripts, suggesting corrections to our hand checks, and writing
 this report from our notes and result files.
@@ -264,11 +255,12 @@ into 0.
 \textbf{Checks:} those of Section~\ref{sec:verif}; a script copies the experimental results into this report, so none
 is typed by hand.
 \textbf{Remaining uncertainty:} we logged AI outputs in \tok{ai\_log.md} with a suggested check, but not every entry got
-a separate human check. We take responsibility for the submitted work.
+a separate human check. We know the four papers on typos cited in the introduction only through their abstracts and
+summaries. We take responsibility for the submitted work.
 
 \para{Contributions.} \textbf{Grégory Mahé:} scoring, experiment runner, statistics, GPU runs, first draft of the
 report. \textbf{Clovis Johnson:} word tagging, typo injection, hand checks, this version of the report.
-\textbf{Both:} question, hypotheses, design. \CHECK{Both: confirm}
+\textbf{Both:} question, hypotheses, design.
 
 {\small
 \bibliographystyle{unsrtnat}

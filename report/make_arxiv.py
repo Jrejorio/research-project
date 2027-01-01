@@ -1,4 +1,4 @@
-"""Files used only by main_arxiv.tex: the numbers of the hand checks and one compact figure.
+"""Files for report_MAHE_JOHNSON.tex: the numbers of the hand checks and one compact figure.
 
 Run from the repo root, after report.make_numbers:  python -m report.make_arxiv
 """

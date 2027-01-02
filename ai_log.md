@@ -15,9 +15,9 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
   `log_softmax` on `logits[0, -1]`, then index) and compare them with `score_batch`. Also print
   `exp(logp_pos) + exp(logp_neg)` on ~20 clean prompts: if it is small, the model's first answer token is usually
   something else (e.g. `Positive`, a space, `The`) and the comparison happens in the tail of the distribution.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** Tested model(**inputs) instead of generate
+- **Result:** The code passed the tests it previously failed
+- **Correction / Re-check / Impact:** /
 
 ### 2026-12-21 — Claim: left padding does not change scores (RoPE)
 - **AI output:** Claim that with left padding, `logits[:, -1, :]` is the last real token for every row, and that the
@@ -26,18 +26,18 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
   Not checked against the `transformers` source for the installed version.
 - **Suggested check:** The invariant test "batched and unbatched scores agree within 1e-4", run on prompts of very
   different lengths, for both models. If it fails, check how `position_ids` are built when not passed in.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** The tests failed again, but we later found out that it was just a fp16 precision issue and ran the tests on fp32
+- **Result:** On fp32, the tests passed
+- **Correction / Re-check / Impact:** /
 
 ### 2026-12-21 — Claim: `from_pretrained` returns the model in eval mode
 - **AI output:** Claim that Hugging Face `from_pretrained` already calls `model.eval()`; advice to call it explicitly
   anyway, together with `torch.inference_mode()`.
 - **Suggested check:** Print `model.training` right after loading (expect `False`). Score the same prompt twice and
   compare: the values should be identical.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** Checked the Hugginf Face doc
+- **Result:** The claim was correct
+- **Correction / Re-check / Impact:** /
 
 ### 2026-12-21 — Review of `score.py`: label-token check and numerical precision
 - **AI output:** Two review points on `src/score.py`.
@@ -48,9 +48,9 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Suggested check:** (1) For both models, check `encode(prompt + "positive")[:k] == encode(prompt)` and that
   `decode([p_id])`, `decode([n_id])` give exactly `positive` / `negative`. (2) Compare fp16 and float32 `log_softmax`
   results on a few prompts and note the size of the difference.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** Ran the quick suggested checks in a notebook
+- **Result:** The review points turned out to be irrelevant
+- **Correction / Re-check / Impact:** /
 
 ### 2026-12-21 — Test plan for `tests/test_score.py`
 - **AI output:** A list of tests for `score.py` (tokenizer-only tests, `predict` toy cases, GPU tests for batched vs
@@ -107,9 +107,10 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
   seed: outputs must match. (2) Regenerate a corruption file and compare it with the saved one. (3) A test that
   both H1 arms get identical ID sets for each `k`. (4) Kill a run mid-condition and confirm the rerun redoes that
   condition and skips the finished ones.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** All of the design choices and list of functions where followed as they seemed
+  reasonable
+- **Result:** /
+- **Correction / Re-check / Impact:** /
 
 ### 2026-12-21 — Spec advice for `run.py::condition_id`
 - **AI output:** A spec for `condition_id`: format `{error_type}_{loc}_{r<percent>|k<k>}_s{seed}`, `clean` for the
@@ -136,9 +137,9 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Suggested check:** After the fix, run the CLAUDE.md examples (`clean`, `typo_review_r10_s1`, `typo_sent_k2_s0`)
   and one invalid input per rule; confirm that `rate=10` raises if the team decides rates are fractions, or change
   rule 6 if the decision is percentages.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** Ran the suggested checks
+- **Result:** Checks passed
+- **Correction / Re-check / Impact:** Kept the function rewritten by AI
 
 ### 2026-12-22 — `run.py::condition_id` rewritten by the AI
 - **AI output:** Rewrote `condition_id` in `src/run.py` (at Grégory's request), with the constants `ERROR_TYPES`,
@@ -214,9 +215,9 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
   warning), while `requirements.txt` allows versions back to 4.43, where `dtype=` may not exist.
 - **Suggested check:** After loading, print `next(model.parameters()).device` and `.dtype` (expect `cuda:0` /
   `torch.float16` on Kaggle, `cpu` / `torch.float32` locally). Then run `pytest -q -m slow`, which errored on this before.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** Checked Hugging Face doc
+- **Result:** Ok with the proposed changes
+- **Correction / Re-check / Impact:** Implemented the recommended changes
 
 ### 2026-12-22 — Status review of `score.py` and `run.py`
 - **AI output:** Review of both files. Ran on 2026-12-22: `pytest -q` gives 14 passed, 1 failed
@@ -260,9 +261,10 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Suggested check:** Compute the b = 8, c = 2 McNemar p by hand (2 × (1 + 10 + 45) / 2¹⁰) and compare with the
   code. Check the bootstrap on a toy case where every sentence has the same difference (the CI must collapse to that
   value). Decide the seed handling with Clovis and record it here.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** Went with the suggested AI plan, documented myself on the statistics used
+and why they would be pertinent for our experiments
+- **Result:** Accuracy naturally kept, bootstraps a good idea for a more robust evaluation. Doubts about the utility of the McNemar tests, but still kept for now
+- **Correction / Re-check / Impact:** /
 
 ### 2026-12-22 — Review of Part 1 of `src/stats.py`
 - **AI output:** Review of Grégory's `accuracy`, `mcnemar`, `bootstrap_ci`, `paired_bootstrap_diff`,
@@ -275,9 +277,9 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
   are dead code. `bootstrap_ci` on all ones gives (1, 1, 1) as expected.
 - **Suggested check:** After the fixes, the tests in `tests/test_stats.py` (to be written) for: b = 8, c = 2 →
   p = 0.109375; b = c = 0 → p = 1; boolean and list inputs; mismatched lengths raise.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** Debugged myself
+- **Result:** 
+- **Correction / Re-check / Impact:** 
 
 ### 2026-12-22 — `diff_of_diffs_bootstrap` input checks and `tests/test_stats.py` written by the AI
 - **AI output:** In `src/stats.py::diff_of_diffs_bootstrap`: length check across the four arrays, int conversion,
@@ -310,7 +312,7 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
   own fix of the b / c counting with `np.maximum`). `test_mcnemar_non_binary_raises` now passes because of the
   explicit check, not by accident.
 - **Suggested check:** Temporarily change `.all()` back to `.any()` and confirm `test_mcnemar_non_binary_raises` fails.
-- **Check:** _(humans)_
+- **Check:** Debugged myself
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
 
@@ -396,9 +398,9 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Suggested check:** Open both CSVs and recompute accuracy yourself (e.g. a spreadsheet `=AVERAGE` of
   `pred = gold`). Record whether `pytest -q -m slow` passed on Colab, in particular batched vs unbatched within 1e-4
   in fp16.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** Baseline csv's checked by hand
+- **Result:** Everything good
+- **Correction / Re-check / Impact:** /
 
 ### [CLOVIS] 2026-12-22 — Tests for `tagging.py` partly written by the AI 
 - **AI output:** In `tests/test_tagging.py`: the tests for `is_sentiment`, `eligible_indices` and `has_enough_words`.
@@ -446,9 +448,10 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Suggested check:** Rerun the clean baseline with `--batch-size 1` into a separate folder and count predictions
   that differ from the batch-16 CSV (expect 0, or very few among the near-tie sentences). Check the fp16 spacing
   claim yourself: `np.spacing(np.float16(20))` and `np.spacing(np.float16(40))`.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** This was atually checked by myself earlier on and the problem was the 
+fp16 precision
+- **Result:** fp16 precision issue
+- **Correction / Re-check / Impact:** /
 
 ### 2026-12-23 — Invariant change: batched vs unbatched tolerance (agreed by the team)
 - **AI output:** Following the diagnosis above, G. and C. agreed to change the CLAUDE.md invariant from "within 1e-4"
@@ -460,9 +463,9 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Suggested check:** Run `pytest -q -m slow -s` on Colab: all slow tests should pass, including the new float32
   test. Make sure 0.1 is not hiding anything: compare it with the gaps the diagnostic printed (≈0.031 max) and with
   the smallest clean margins (≈0.05–0.06).
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** Agreed
+- **Result:** 
+- **Correction / Re-check / Impact:** Tolerance modified
 
 ### 2026-12-23 — Tests for run.py part 2, written before the code (`tests/test_run.py`)
 - **AI output:** Plan for `run.py` part 2 in `notes/run_plan.md`. 10 tests for its steps 1–2, each skipped until
@@ -635,9 +638,9 @@ AI tool used in the entries below unless stated otherwise: Claude Code, model `c
 - **Suggested check:** Compare the numbers in PLAN Status with the two pilot CSVs on Drive (`pilot/` and
   `pilot_standin/`): accuracies, 10 / 2 discordant pairs, 1 unchanged review. Recompute the McNemar p-value with
   `stats.py` on the pilot files. Recount the unchanged reviews (4 / 26 / 167) with Clovis's `count_to_corrupt`.
-- **Check:** _(humans)_
-- **Result:** _(humans)_
-- **Correction / Re-check / Impact:** _(humans)_
+- **Check:** We saw that there was a difference in how AI handled corruptions and Clovis handled them, leading to a discrepancy in pilot results. 
+- **Result:** Clovis's corruption led to a much more significant drop 4 points against 1.5 points previously
+- **Correction / Re-check / Impact:** We preferred Clovis's code, it modifid every word that contained a letter, whilst the AI modified only eligible words. Clovis's apporach corrupted a larger share of the words in the sentences.
 
 ### 2026-12-24 — Rate definition and grammar cut written into CLAUDE.md / PLAN.md; NLTK path in `load_lexicon`
 - **AI output:** After the G. + C. decisions of 2026-12-24. `CLAUDE.md`: data contract gets the rate definition

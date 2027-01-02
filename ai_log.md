@@ -659,3 +659,14 @@ fp16 precision
 - **Check:** _(humans)_
 - **Result:** _(humans)_
 - **Correction / Re-check / Impact:** _(humans)_
+
+### [CLOVIS] 2026-12-28 — AI review of the hand checks and `checks/check_results.py`
+- **AI output:** (1) Suggested corrections to the filled sheets: 17 more wrong tags (sheet 1), 3 `typos_natural` and
+  4 `meaning_kept` (sheet 2), 3 rows (sheet 3). First answers kept in `checks/*_first.csv`. In sheet 3, the first
+  answers named one word that had not been changed (`cool`, id 626), so the script reads only the revised sheet.
+  (2) `checks/check_results.py`, including an exploratory comparison of each review with itself across seeds.
+- **Suggested check:** Compare each `_first` sheet with the revised one and confirm every change. Recount 36 wrong
+  tags and 19 flips by hand. For one review, recompute the flip rate with and without a hit.
+- **Check:** _(humans)_
+- **Result:** _(humans)_
+- **Correction / Re-check / Impact:** _(humans)_
